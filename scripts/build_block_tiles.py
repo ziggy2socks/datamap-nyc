@@ -46,6 +46,16 @@ def wmean(values: pd.Series, weights: pd.Series, positive_only=True) -> float | 
 
 
 def main() -> None:
+    if "--retile" in sys.argv and OUT_GEOJSON.exists():
+        # Fast path: re-join block_metrics.csv onto the existing dissolve
+        blocks = gpd.read_file(OUT_GEOJSON, engine="pyogrio")
+        blocks = blocks[[c for c in blocks.columns if c not in ("canopy_pct", "canopy_rank", "transit_pct", "walk_pct")]]
+        extra = pd.read_csv(ROOT / "data" / "processed" / "block_metrics.csv", dtype={"bbl": str})
+        blocks = blocks.merge(extra, on="bbl", how="left")
+        OUT_GEOJSON.unlink()
+        blocks.to_file(OUT_GEOJSON, driver="GeoJSON", engine="pyogrio")
+        return tile()
+
     print("[load]", SRC, flush=True)
     gdf = gpd.read_file(SRC, engine="pyogrio")
     print(f"  {len(gdf):,} parcels", flush=True)
@@ -92,12 +102,23 @@ def main() -> None:
     blocks = gpd.GeoDataFrame(attrs.join(geom, how="inner"), geometry="geometry", crs=gdf.crs)
     blocks.index.name = "bbl"
     blocks = blocks.reset_index()
+
+    # Optional extra metrics (canopy, transit, walkability) from pack_parcel_metrics.py
+    bm = ROOT / "data" / "processed" / "block_metrics.csv"
+    if bm.exists():
+        extra = pd.read_csv(bm, dtype={"bbl": str})
+        blocks = blocks.merge(extra, on="bbl", how="left")
+        print(f"  joined {len(extra.columns) - 1} extra block metrics", flush=True)
     print(f"  {len(blocks):,} block polygons", flush=True)
 
     OUT_GEOJSON.unlink(missing_ok=True)
     blocks.to_file(OUT_GEOJSON, driver="GeoJSON", engine="pyogrio")
     print(f"  wrote {OUT_GEOJSON} ({OUT_GEOJSON.stat().st_size/1e6:.1f} MB)", flush=True)
 
+    tile()
+
+
+def tile() -> None:
     print("[pmtiles] tippecanoe", flush=True)
     OUT_PMTILES.parent.mkdir(parents=True, exist_ok=True)
     r = subprocess.run([

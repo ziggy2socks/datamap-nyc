@@ -1,0 +1,1 @@
+{"count": 857161, "layers": ["canopy_pct", "canopy_rank", "transit_pct", "walk_pct"], "stationsPerParcel": 3, "walkMetersPerMinute": 80, "sources": {"canopy": "NYC Land Cover 2021 (6 in), The Nature Conservancy / UVM SAL, zenodo 14053441", "transit": "MTA NYCT subway GTFS (weekday 7-10am)", "walk": "OpenStreetMap pedestrian network + destinations"}}

@@ -89,31 +89,20 @@ export function computeComposite(
   props: Record<string, unknown>,
   overlay: Overlay,
 ): number | null {
-  const activeLayers = overlay.layers.filter(l => l.weight > 0);
-  if (activeLayers.length === 0) return null;
-
-  // Exclude park parcels (sentinel -1)
   const parkScore = Number(props['park_score']);
   if (!isNaN(parkScore) && parkScore < 0) return null;
-
-  // Normalise weights to sum to 1
-  const totalWeight = activeLayers.reduce((s, l) => s + l.weight, 0);
-  if (totalWeight === 0) return null;
-
-  let weightedSum = 0;
-
-  for (const layer of activeLayers) {
+  // Layers without a value for this parcel are skipped and the remaining
+  // weights re-normalised (matches the map expression in App.tsx).
+  let num = 0, den = 0;
+  for (const layer of overlay.layers) {
+    if (layer.weight <= 0) continue;
     let val = getFieldValue(props, layer.id);
-    // Null/missing = 0 (penalise — parcel lacks this quality)
-    if (val === null) val = 0;
-
+    if (val === null) continue;
     if (layer.invert) val = 100 - val;
-
-    const w = layer.weight / totalWeight;
-    weightedSum += val * w;
+    num += layer.weight * val;
+    den += layer.weight;
   }
-
-  return Math.round(weightedSum * 10) / 10;
+  return den > 0 ? Math.round((num / den) * 10) / 10 : null;
 }
 
 /**
@@ -124,21 +113,22 @@ export function getLayerBreakdown(
   overlay: Overlay,
 ): Array<{ id: OverlayLayerId; label: string; raw: number | null; contribution: number | null; invert: boolean }> {
   const activeLayers = overlay.layers.filter(l => l.weight > 0);
-  const totalWeight = activeLayers.reduce((s, l) => s + l.weight, 0);
 
   return overlay.layers
     .filter(l => l.weight > 0)
     .map(layer => {
       const raw = getFieldValue(props, layer.id); // null = no data
-      // For scoring: null treated as 0
+      // Missing values are skipped (weight re-normalised over present layers)
+      const present = activeLayers.filter(l => getFieldValue(props, l.id) !== null);
+      const presentWeight = present.reduce((s, l) => s + l.weight, 0);
       let val = raw ?? 0;
       if (layer.invert) val = 100 - val;
-      const w = totalWeight > 0 ? layer.weight / totalWeight : 0;
+      const w = raw !== null && presentWeight > 0 ? layer.weight / presentWeight : 0;
       return {
         id: layer.id,
         label: layer.label,
         raw,  // null preserved so UI can show "no data"
-        contribution: Math.round(val * w * 10) / 10,
+        contribution: raw === null ? null : Math.round(val * w * 10) / 10,
         invert: layer.invert,
       };
     });
@@ -146,34 +136,75 @@ export function getLayerBreakdown(
 
 // ── Default starter overlays ────────────────────────────────
 
+// Starter recipes. Each takes an explicit position — overlays are
+// subjective by design (McHarg): they make a point of view legible.
 export const DEFAULT_OVERLAYS: Overlay[] = [
   {
-    id: 'default_livability',
-    name: 'Urban Livability',
-    created: '2026-03-01',
+    id: 'default_walkable_city',
+    name: 'Walkable City',
+    description: 'Daily life on foot: dense, connected, well served by transit, near parks.',
+    created: '2026-12-07',
     layers: [
-      { id: 'park_score',  label: 'Park Access',        weight: 40, invert: false },
-      { id: 'el_ela_pct',  label: 'School Quality (ES)', weight: 35, invert: false },
+      { id: 'walk_pct',    label: 'Walkability',         weight: 35, invert: false },
+      { id: 'transit_pct', label: 'Transit Access',      weight: 25, invert: false },
       { id: 'density_pct', label: 'Residential Density', weight: 15, invert: false },
-      { id: 'flood_100yr', label: '100yr Flood Risk',    weight: 10, invert: true  },
+      { id: 'park_score',  label: 'Park Access',         weight: 15, invert: false },
+      { id: 'canopy_rank', label: 'Tree Canopy',         weight: 10, invert: false },
     ],
   },
   {
-    id: 'default_flood_avoid',
-    name: 'Flood Avoidance',
-    created: '2026-03-01',
+    id: 'default_quiet_family',
+    name: 'Quiet Family',
+    description: 'Good schools, green and leafy, out of the floodplain, lower density.',
+    created: '2026-12-07',
     layers: [
-      { id: 'flood_100yr', label: '100yr Flood Risk',  weight: 60, invert: true },
-      { id: 'flood_storm', label: 'Stormwater Risk',   weight: 40, invert: true },
+      { id: 'el_ela_pct',  label: 'School Quality (ES)', weight: 35, invert: false },
+      { id: 'park_score',  label: 'Park Access',         weight: 20, invert: false },
+      { id: 'canopy_rank', label: 'Tree Canopy',         weight: 20, invert: false },
+      { id: 'flood_100yr', label: '100yr Flood Risk',    weight: 15, invert: true  },
+      { id: 'density_pct', label: 'Residential Density', weight: 10, invert: true  },
+    ],
+  },
+  {
+    id: 'default_resilient_ground',
+    name: 'Resilient Ground',
+    description: 'Out of harm\'s way: no coastal or stormwater flooding, shade against heat.',
+    created: '2026-12-07',
+    layers: [
+      { id: 'flood_100yr', label: '100yr Flood Risk',    weight: 40, invert: true  },
+      { id: 'flood_storm', label: 'Stormwater Risk',     weight: 30, invert: true  },
+      { id: 'canopy_rank', label: 'Tree Canopy',         weight: 20, invert: false },
+      { id: 'park_score',  label: 'Park Access',         weight: 10, invert: false },
+    ],
+  },
+  {
+    id: 'default_easy_commute',
+    name: 'Easy Commute',
+    description: 'Close to where you need to be. Set a destination on Commute Time first.',
+    created: '2026-12-07',
+    layers: [
+      { id: 'commute_score', label: 'Commute Time',      weight: 60, invert: false },
+      { id: 'walk_pct',      label: 'Walkability',       weight: 20, invert: false },
+      { id: 'park_score',    label: 'Park Access',       weight: 20, invert: false },
     ],
   },
 ];
 
+// Bump when DEFAULT_OVERLAYS change; untouched old defaults are replaced,
+// anything the user created or edited is kept.
+const DEFAULTS_VERSION = 2;
+const VERSION_KEY = 'datamap:overlays:defaultsVersion';
+
 export function initOverlays(): Overlay[] {
   const existing = loadOverlays();
-  if (existing.length === 0) {
-    saveOverlays(DEFAULT_OVERLAYS);
-    return DEFAULT_OVERLAYS;
+  const seen = Number(localStorage.getItem(VERSION_KEY) || 1);
+  if (existing.length === 0 || seen < DEFAULTS_VERSION) {
+    // Keep user-made overlays; drop superseded built-in defaults
+    const mine = existing.filter(o => !o.id.startsWith('default_'));
+    const next = [...DEFAULT_OVERLAYS, ...mine];
+    saveOverlays(next);
+    localStorage.setItem(VERSION_KEY, String(DEFAULTS_VERSION));
+    return next;
   }
   return existing;
 }

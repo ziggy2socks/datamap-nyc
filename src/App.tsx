@@ -8,9 +8,11 @@ import { LAYER_GROUPS, LAYERS, LAND_USE_COLORS, LAND_USE_LABELS } from './layers
 import { FIELD_GRAYS, RAMP_ACCENT, rampGray, rampT, STOPS } from './ramp';
 import { OverlayPanel } from './OverlayPanel';
 import { initOverlays, computeComposite, getLayerBreakdown } from './overlays';
+import { loadMetrics, loadAccess, commuteTimes, commuteScore, walkMinutes, METRIC_FIELDS, type Metrics } from './metrics';
 import './App.css';
 
 type ZoneType = 'elementary' | 'middle' | 'high';
+type GeoResult = { properties?: { label?: string; name?: string }; geometry: { coordinates: [number, number] } };
 
 // Parcel footprint PMTiles on R2. VITE_PMTILES_URL (Vercel env) points at the
 // original point tileset; the polygon file sits beside it in the same bucket.
@@ -28,7 +30,21 @@ const PARCEL_DATA_LAYERS = [
   { layerId: 'density',     mapId: 'parcels-density'     },
   { layerId: 'yearbuilt',   mapId: 'parcels-yearbuilt'   },
   { layerId: 'landuse',     mapId: 'parcels-landuse'     },
+  { layerId: 'canopy_pct',  mapId: 'parcels-canopy'      },
+  { layerId: 'commute',     mapId: 'parcels-commute'     },
+  { layerId: 'transit_pct', mapId: 'parcels-transit'     },
+  { layerId: 'walk_pct',    mapId: 'parcels-walk'        },
 ] as const;
+
+// Fields delivered per parcel via feature-state (public/data/metrics), not in
+// the parcel tiles. Blocks carry static means in their tiles; commute is
+// dynamic at both scales.
+const STATE_FIELDS = new Set<string>([...METRIC_FIELDS, 'commute', 'commute_score']);
+/** Read a field at a given scale: tile property, or feature-state for metrics. */
+function fieldExpr(field: string, tier: 'block' | 'poly'): unknown {
+  const viaState = STATE_FIELDS.has(field) && (tier === 'poly' || field.startsWith('commute'));
+  return viaState ? ['feature-state', field] : ['get', field];
+}
 
 // Two geometric scales, one color language:
 //   <id>-block  tax blocks (parcels aggregated, area-weighted)  z9 → ~14
@@ -383,8 +399,54 @@ function LayerDetail({ layer, parcel }: LayerDetailProps) {
     case 'flood_100yr': return <FloodDetail layer={layer} parcel={parcel} />;
     case 'flood_storm': return <FloodDetail layer={layer} parcel={parcel} />;
     case 'landuse':     return <LandUseDetail parcel={parcel} layer={layer} />;
+    case 'canopy_pct':
+    case 'transit_pct':
+    case 'walk_pct':
+    case 'commute':     return <MetricDetail parcel={parcel} layer={layer} />;
     default:            return null;
   }
+}
+
+function MetricDetail({ parcel, layer }: LayerDetailProps) {
+  const [showInfo, setShowInfo] = useState(false);
+  const raw = parcel[layer.id as keyof ParcelProperties] as number | null | undefined;
+  const has = raw != null && raw >= 0;
+  let big = '—', denom = '', bar = 0, interp = '';
+  if (has) {
+    switch (layer.id) {
+      case 'canopy_pct':
+        big = String(Math.round(raw)); denom = '%'; bar = Math.min(100, raw * 2);
+        interp = parcel.canopy_rank != null ? `Leafier than ${Math.round(parcel.canopy_rank)}% of NYC parcels` : 'Tree canopy within ~100 m';
+        break;
+      case 'commute':
+        big = String(raw); denom = ' min'; bar = Math.max(0, Math.min(100, ((90 - raw) / 80) * 100));
+        interp = 'Typical subway + walking trip to your destination';
+        break;
+      default:
+        big = String(Math.round(raw)); denom = '/100'; bar = raw;
+        interp = layer.id === 'transit_pct' ? `More subway service nearby than ${Math.round(raw)}% of parcels` : `More walkable than ${Math.round(raw)}% of parcels`;
+    }
+  }
+  return (
+    <div className="layer-detail-section">
+      <div className="layer-detail-header">
+        <div className="layer-detail-swatch" style={{ background: layer.accentColor }} />
+        <span className="layer-detail-name">{layer.label}</span>
+        <button className="detail-info-btn" onClick={() => setShowInfo(v => !v)}>{showInfo ? '✕' : 'ⓘ'}</button>
+      </div>
+      {showInfo ? <LayerInfoPanel info={layer.info} /> : !has ? (
+        <div className="layer-detail-excluded">{layer.id === 'commute' ? 'Set a destination on the Commute Time layer' : 'No data for this parcel'}</div>
+      ) : (
+        <div className="layer-detail-score">
+          <div className="layer-detail-score-value" style={{ color: 'var(--text)' }}>
+            {big}<span className="layer-detail-score-denom">{denom}</span>
+          </div>
+          <div className="layer-detail-bar"><div className="layer-detail-bar-fill" style={{ width: `${bar}%`, background: 'var(--text)' }} /></div>
+          <div className="layer-detail-interp">{interp}</div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 // ── School zone detail ────────────────────────────────────────
@@ -519,6 +581,18 @@ export default function App() {
   const [overlays, setOverlays] = useState<Overlay[]>(() => initOverlays());
   const [activeOverlay, setActiveOverlay] = useState<Overlay | null>(null);
 
+  // Per-parcel metrics (feature-state) + commute destination
+  const metricsRef = useRef<Metrics | null>(null);
+  const commuteRef = useRef<{ times: Uint8Array; dest: [number, number]; blocks: Map<string, number> } | null>(null);
+  const [metricsVersion, setMetricsVersion] = useState(0);
+  const [commuteDest, setCommuteDest] = useState<{ lngLat: [number, number]; label: string } | null>(null);
+  const [commuteBusy, setCommuteBusy] = useState(false);
+  const [pickingDest, setPickingDest] = useState(false);
+  const pickingRef = useRef(false);
+  const commutePickRef = useRef<(ll: [number, number]) => void>(() => {});
+  const [destQuery, setDestQuery] = useState('');
+  const [destResults, setDestResults] = useState<GeoResult[]>([]);
+
   // Init map
   useEffect(() => {
     if (!mapRef.current || mapInstance.current) return;
@@ -629,6 +703,7 @@ export default function App() {
       // Tax-block aggregates (city scale)
       map.addSource('parcels-blocks', {
         type: 'vector',
+        promoteId: 'bbl',
         url: `pmtiles://${window.location.origin}${BLOCKS_PMTILES_URL}`,
       });
 
@@ -638,6 +713,7 @@ export default function App() {
         : `${window.location.origin}${POLYGON_PMTILES_URL}`;
       map.addSource('parcels-polygon', {
         type: 'vector',
+        promoteId: 'bbl',
         url: `pmtiles://${polygonPmtilesUrl}`,
       });
 
@@ -682,7 +758,18 @@ export default function App() {
 
       const handleClick = (e: maplibregl.MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] }) => {
         if (e.features?.[0]) {
-          setSelectedParcel(e.features[0].properties as ParcelProperties);
+          if (pickingRef.current) return;   // this click sets the commute destination
+          const props = { ...(e.features[0].properties as ParcelProperties) };
+          const m = metricsRef.current;
+          if (m) {
+            const r = m.row(props.bbl);
+            for (const fld of METRIC_FIELDS) props[fld] = m.value(r, fld);
+            const st = e.features[0].state as { commute?: number } | undefined;
+            const c = st?.commute;
+            props.commute = c != null && c >= 0 ? c : null;
+            props.commute_score = props.commute != null ? commuteScore(props.commute) : null;
+          }
+          setSelectedParcel(props);
           // Keep school zone visible alongside parcel — don't clear it
         }
       };
@@ -713,6 +800,10 @@ export default function App() {
       // nudge the map so the tapped parcel sits above the bottom sheet.
       const ZONE_CLICK_IDS = ZONE_TYPES.flatMap(zt => [`school-zones-${zt}-fill`, `school-zones-${zt}-nodata`]);
       map.on('click', (e) => {
+        if (pickingRef.current) {
+          commutePickRef.current([e.lngLat.lng, e.lngLat.lat]);
+          return;
+        }
         const clickable = [...PARCEL_LAYER_IDS, ...ZONE_CLICK_IDS]
           .filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
         const hits = clickable.length ? map.queryRenderedFeatures(e.point, { layers: clickable }) : [];
@@ -759,39 +850,32 @@ export default function App() {
   // Null/missing values are treated as 0 (penalise, not skip) — matches computeComposite.
   // Binary flood fields: value is 0 or 1, scaled to 0–100 inline.
   // park_score < 0 means park parcel — those are excluded (transparent).
-  const buildOverlayColorExpr = (overlay: Overlay) => {
-    const activeLayers = overlay.layers.filter(l => l.weight > 0);
-    if (activeLayers.length === 0) return 'rgba(0,0,0,0)';
-
-    const totalWeight = activeLayers.reduce((s, l) => s + l.weight, 0);
-
-    // Build weighted sum expression
-    // Each term: weight_i/totalWeight * (invert ? 100 - val : val)
-    // val: for binary fields use ['*', 100, ['get', field]]; else ['coalesce', ['get', field], 0]
-    // Park parcels excluded via outer case on park_score
-    const terms: unknown[] = ['+'];
-    for (const layer of activeLayers) {
-      const w = layer.weight / totalWeight;
+  // Weighted composite of the overlay's layers, per scale. A layer with no
+  // value for a parcel (no zoned school, density n/a, commute not set) is
+  // left out and the remaining weights re-normalised — missing data neither
+  // rewards nor penalises. Park parcels are excluded.
+  const buildOverlayColorExpr = (overlay: Overlay, tier: 'block' | 'poly') => {
+    const active = overlay.layers.filter(l => l.weight > 0);
+    if (active.length === 0) return 'rgba(0,0,0,0)';
+    const num: unknown[] = ['+', 0];
+    const den: unknown[] = ['+', 0];
+    for (const layer of active) {
       const isBinary = layer.id === 'flood_100yr' || layer.id === 'flood_storm';
-      // Raw value: binary 0/1 → scaled to 0–100; percentile fields already 0–100; null → 0
-      const rawExpr = isBinary
-        ? ['*', 100, ['coalesce', ['get', layer.id], 0]]
-        : ['coalesce', ['get', layer.id], 0];
-      // Apply invert
-      const valExpr = layer.invert ? ['-', 100, rawExpr] : rawExpr;
-      // Weighted contribution
-      terms.push(['*', w, valExpr]);
+      const raw = fieldExpr(layer.id, tier);
+      const has = ['>=', ['coalesce', raw, -1], 0];
+      const val = isBinary ? ['*', 100, ['coalesce', raw, 0]] : ['coalesce', raw, 0];
+      const v = layer.invert ? ['-', 100, val] : val;
+      num.push(['case', has, ['*', layer.weight, v], 0]);
+      den.push(['case', has, layer.weight, 0]);
     }
-
-    const weightedSum = activeLayers.length === 1 ? terms[1] : terms;
-
     return [
       'case',
-      // Exclude park parcels (park_score = -1)
-      ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',
-      grayRamp(weightedSum, STOPS.composite),
+      ['<', ['coalesce', ['get', 'park_score'], 0], 0], 'rgba(0,0,0,0)',
+      ['<=', den, 0], 'rgba(0,0,0,0)',
+      grayRamp(['/', num, den], STOPS.composite),
     ];
   };
+
 
   // Sync active overlay to map (blocks + parcels, same crossfade as layers)
   useEffect(() => {
@@ -804,9 +888,9 @@ export default function App() {
     map.setLayoutProperty('parcels-overlay-poly', 'visibility', vis);
 
     if (isActive) {
-      const colorExpr = buildOverlayColorExpr(activeOverlay) as maplibregl.DataDrivenPropertyValueSpecification<string>;
-      map.setPaintProperty('parcels-overlay-block', 'fill-color', colorExpr);
-      map.setPaintProperty('parcels-overlay-poly', 'fill-color', colorExpr);
+      const expr = (t: 'block' | 'poly') => buildOverlayColorExpr(activeOverlay, t) as maplibregl.DataDrivenPropertyValueSpecification<string>;
+      map.setPaintProperty('parcels-overlay-block', 'fill-color', expr('block'));
+      map.setPaintProperty('parcels-overlay-poly', 'fill-color', expr('poly'));
       map.setPaintProperty('parcels-overlay-block', 'fill-opacity', fadeOpacity(0.85, 'block'));
       map.setPaintProperty('parcels-overlay-poly', 'fill-opacity', fadeOpacity(0.85, 'poly'));
     }
@@ -837,6 +921,20 @@ export default function App() {
   useEffect(() => {
     if (!mapLoaded || !mapInstance.current) return;
     const map = mapInstance.current;
+
+    const metricColor = (field: string, stops: number[], tier: 'block' | 'poly', reverse = false) => {
+      const v = fieldExpr(field, tier);
+      return ['case', ['<', ['coalesce', v, -1], 0], 'rgba(0,0,0,0)', grayRamp(['coalesce', v, 0], stops, reverse)];
+    };
+    const colorFor = (id: string, tier: 'block' | 'poly'): unknown => {
+      switch (id) {
+        case 'canopy_pct':  return metricColor('canopy_pct', STOPS.canopy, tier);
+        case 'transit_pct': return metricColor('transit_pct', STOPS.park_score, tier);
+        case 'walk_pct':    return metricColor('walk_pct', STOPS.park_score, tier);
+        case 'commute':     return metricColor('commute', STOPS.commute, tier, true);
+        default:            return colorMap[id];
+      }
+    };
 
     const colorMap: Record<string, unknown> = {
       park_score:   PARK_SCORE_COLOR,
@@ -877,12 +975,11 @@ export default function App() {
       const entry = PARCEL_DATA_LAYERS.find(l => l.layerId === layer.id);
       if (!entry) return;
       const vis = layer.enabled ? 'visible' : 'none';
-      const color = colorMap[layer.id] as maplibregl.DataDrivenPropertyValueSpecification<string>;
       (['block', 'poly'] as const).forEach(tier => {
         const id = `${entry.mapId}-${tier}`;
         map.setLayoutProperty(id, 'visibility', vis);
         if (!layer.enabled) return;
-        map.setPaintProperty(id, 'fill-color', color);
+        map.setPaintProperty(id, 'fill-color', colorFor(layer.id, tier) as maplibregl.DataDrivenPropertyValueSpecification<string>);
         const base = layer.type === 'binary' ? binaryOpacity(layer.id, layer.opacity, tier) : layer.opacity;
         map.setPaintProperty(id, 'fill-opacity', fadeOpacity(base, tier));
       });
@@ -961,6 +1058,129 @@ export default function App() {
       queryParcelAt(lng, lat);
     });
   }, [queryParcelAt]);
+
+  // ── Per-parcel metrics & commute ─────────────────────────────
+  const STATE_LAYER_IDS = ['canopy_pct', 'transit_pct', 'walk_pct', 'commute'];
+  const needMetrics =
+    layers.some(l => l.enabled && STATE_LAYER_IDS.includes(l.id)) ||
+    !!activeOverlay?.layers.some(l => l.weight > 0 && STATE_FIELDS.has(l.id)) ||
+    commuteDest !== null;
+
+  useEffect(() => {
+    if (!needMetrics || metricsRef.current) return;
+    let cancelled = false;
+    loadMetrics().then(m => { if (!cancelled) { metricsRef.current = m; setMetricsVersion(v => v + 1); } })
+      .catch(err => console.error('metrics', err));
+    return () => { cancelled = true; };
+  }, [needMetrics]);
+
+  // Recompute commute times whenever the destination changes
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!commuteDest) { commuteRef.current = null; setMetricsVersion(v => v + 1); return; }
+      setCommuteBusy(true);
+      const m = metricsRef.current ?? await loadMetrics();
+      metricsRef.current = m;
+      const a = await loadAccess(m.count);
+      const times = commuteTimes(m, a, commuteDest.lngLat);
+      // Block = mean of its parcels' times (BBL without lot)
+      const sum = new Map<string, [number, number]>();
+      for (let r = 0; r < m.count; r++) {
+        const t = times[r]; if (t === 255) continue;
+        const k = String(Math.floor(m.index[r] / 1e4));
+        const e = sum.get(k); if (e) { e[0] += t; e[1]++; } else sum.set(k, [t, 1]);
+      }
+      const blocks = new Map<string, number>();
+      sum.forEach(([t, c], k) => blocks.set(k, Math.round(t / c)));
+      if (cancelled) return;
+      commuteRef.current = { times, dest: commuteDest.lngLat, blocks };
+      setMetricsVersion(v => v + 1);
+    })().catch(err => console.error('commute', err)).finally(() => !cancelled && setCommuteBusy(false));
+    return () => { cancelled = true; };
+  }, [commuteDest]);
+
+  // Push metric values onto rendered parcels/blocks as feature-state
+  useEffect(() => {
+    const map = mapInstance.current;
+    const m = metricsRef.current;
+    if (!mapLoaded || !map || !m) return;
+    const done = new Set<string | number>();
+    const doneBlocks = new Set<string | number>();
+    const commute = commuteRef.current;
+    let timer = 0;
+
+    const apply = () => {
+      timer = 0;
+      for (const ft of map.querySourceFeatures('parcels-polygon', { sourceLayer: 'parcels_polygon' })) {
+        const id = ft.id;
+        if (id == null || done.has(id)) continue;
+        done.add(id);
+        const r = m.row(id as string);
+        const st: Record<string, number> = {};
+        for (const fld of METRIC_FIELDS) st[fld] = r < 0 ? -1 : (m.value(r, fld) ?? -1);
+        if (commute) {
+          let t = r < 0 ? 255 : commute.times[r];
+          // Walking the whole way, if this parcel is close enough
+          const g = ft.geometry;
+          const c0 = g.type === 'Polygon' ? g.coordinates[0]?.[0] : g.type === 'MultiPolygon' ? g.coordinates[0]?.[0]?.[0] : null;
+          if (c0) { const w = walkMinutes(c0 as [number, number], commute.dest); if (w < t) t = Math.round(w); }
+          st.commute = t >= 255 ? -1 : t;
+          st.commute_score = t >= 255 ? -1 : commuteScore(t);
+        } else { st.commute = -1; st.commute_score = -1; }
+        map.setFeatureState({ source: 'parcels-polygon', sourceLayer: 'parcels_polygon', id }, st);
+      }
+      for (const ft of map.querySourceFeatures('parcels-blocks', { sourceLayer: 'parcels_blocks' })) {
+        const id = ft.id;
+        if (id == null || doneBlocks.has(id)) continue;
+        doneBlocks.add(id);
+        const t = commute?.blocks.get(String(id));
+        map.setFeatureState({ source: 'parcels-blocks', sourceLayer: 'parcels_blocks', id },
+          t == null ? { commute: -1, commute_score: -1 } : { commute: t, commute_score: commuteScore(t) });
+      }
+    };
+    const schedule = () => { if (!timer) timer = window.setTimeout(apply, 120); };
+    const onData = (e: maplibregl.MapSourceDataEvent) => {
+      if (e.sourceId === 'parcels-polygon' || e.sourceId === 'parcels-blocks') schedule();
+    };
+    map.on('sourcedata', onData);
+    map.on('idle', schedule);
+    schedule();
+    return () => { map.off('sourcedata', onData); map.off('idle', schedule); if (timer) clearTimeout(timer); };
+  }, [metricsVersion, mapLoaded]);
+
+  // Destination marker
+  useEffect(() => {
+    const map = mapInstance.current;
+    if (!map || !commuteDest) return;
+    const el = document.createElement('div');
+    el.className = 'commute-pin';
+    el.title = commuteDest.label;
+    const mk = new maplibregl.Marker({ element: el }).setLngLat(commuteDest.lngLat).addTo(map);
+    return () => { mk.remove(); };
+  }, [commuteDest]);
+
+  // Map-click destination picking
+  useEffect(() => { pickingRef.current = pickingDest; }, [pickingDest]);
+  useEffect(() => {
+    commutePickRef.current = (ll) => {
+      setCommuteDest({ lngLat: ll, label: 'Dropped pin' });
+      setPickingDest(false);
+    };
+  }, []);
+
+  // Destination address search
+  useEffect(() => {
+    const t = setTimeout(async () => {
+      if (destQuery.length < 3) { setDestResults([]); return; }
+      try {
+        const res = await fetch(`https://geosearch.planninglabs.nyc/v2/autocomplete?text=${encodeURIComponent(destQuery)}&size=5`);
+        const data = await res.json();
+        setDestResults(data.features ?? []);
+      } catch { setDestResults([]); }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [destQuery]);
 
   // Active layers — ordered by LAYERS array (top-level order)
   const activeLayers = layers.filter(l => l.enabled);
@@ -1075,6 +1295,45 @@ export default function App() {
 
                     {layer.enabled && (
                       <div className="layer-controls">
+                        {/* Commute destination */}
+                        {layer.id === 'commute' && (
+                          <div className="commute-controls">
+                            {commuteDest ? (
+                              <div className="commute-dest">
+                                <span className="commute-dest-label" title={commuteDest.label}>
+                                  To: {commuteDest.label}{commuteBusy ? ' · computing…' : ''}
+                                </span>
+                                <button className="commute-dest-clear" onClick={() => setCommuteDest(null)} aria-label="Clear destination">✕</button>
+                              </div>
+                            ) : (
+                              <div className="commute-hint">Set a destination to score every parcel by typical subway + walking time.</div>
+                            )}
+                            <div className="commute-search">
+                              <input
+                                className="search-input"
+                                placeholder="Destination address…"
+                                value={destQuery}
+                                onChange={e => setDestQuery(e.target.value)}
+                              />
+                              {destResults.length > 0 && (
+                                <div className="search-results">
+                                  {destResults.map((r, i) => (
+                                    <div key={i} className="search-result" onClick={() => {
+                                      const label = r.properties?.label ?? r.properties?.name ?? 'Destination';
+                                      setCommuteDest({ lngLat: r.geometry.coordinates, label });
+                                      setDestQuery(''); setDestResults([]);
+                                    }}>{r.properties?.label ?? r.properties?.name ?? 'Unknown'}</div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              className={`commute-pick${pickingDest ? ' active' : ''}`}
+                              onClick={() => { setPickingDest(p => !p); setNavOpen(false); }}
+                            >{pickingDest ? 'Tap the map to set…' : '⌖ Pick on map'}</button>
+                          </div>
+                        )}
+
                         {/* School zone sub-toggle */}
                         {layer.id === 'school_zones' && (
                           <div className="zone-type-pills">

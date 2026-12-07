@@ -37,6 +37,8 @@ export const STOPS = {
   yearbuilt: [1850, 1900, 1940, 1970, 2020],
   ela_percentile: [0, 25, 50, 75, 100],
   composite: [0, 20, 40, 60, 80, 100],
+  canopy: [0, 10, 20, 35, 50],          // % canopy within ~100 m
+  commute: [10, 30, 50, 70, 90],        // minutes; reversed (short = dark)
 };
 
 /**
@@ -51,4 +53,8 @@ export const FIELD_GRAYS: Record<string, string> = {
   density_pct: rampGray(0.38),
   flood_100yr: rampGray(0.25),
   flood_storm: rampGray(0.14),
+  canopy_rank: rampGray(0.92),
+  transit_pct: rampGray(0.6),
+  walk_pct:    rampGray(0.45),
+  commute:     rampGray(0.3),
 };

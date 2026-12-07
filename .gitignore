@@ -21,3 +21,8 @@ public/raster/park_score/.wrangler/
 
 # City-scale block aggregate is small (~11 MB) and served from Vercel
 !public/data/parcels_blocks.pmtiles
+.venv-analysis/
+!public/data/metrics/
+!public/data/metrics/**
+!public/data/transit/
+!public/data/transit/**

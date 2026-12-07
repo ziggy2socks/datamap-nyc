@@ -1289,3 +1289,35 @@ body {
   /* Map controls clear the toggle and the sheet edge */
   .maplibregl-ctrl-bottom-right { margin-bottom: env(safe-area-inset-bottom); }
 }
+
+/* ── Commute destination controls ── */
+.commute-controls { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.commute-hint { font-size: 9.5px; line-height: 1.45; color: var(--text-secondary); }
+.commute-dest { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text); }
+.commute-dest-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
+.commute-dest-clear { background: none; border: none; cursor: pointer; color: var(--text-tertiary); font-size: 11px; padding: 2px; }
+.commute-dest-clear:hover { color: var(--text); }
+.commute-search { position: relative; }
+.commute-search .search-input { width: 100%; }
+.commute-search .search-results { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; }
+.commute-pick {
+  align-self: flex-start;
+  background: none;
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  font-family: var(--font-ui);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.commute-pick.active { background: var(--text); color: var(--panel-bg); border-color: var(--text); }
+.commute-pin {
+  width: 14px; height: 14px;
+  background: #111;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(26,24,20,0.5), 0 2px 6px rgba(26,24,20,0.3);
+}
+.overlay-item-desc { padding: 0 12px 6px 24px; font-size: 9.5px; line-height: 1.45; color: var(--text-secondary); font-style: italic; }
+

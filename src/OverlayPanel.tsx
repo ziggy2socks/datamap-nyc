@@ -233,6 +233,9 @@ function OverlayItem({ overlay, isActive, onApply, onEdit, onDelete }: OverlayIt
         })}
       </div>
 
+      {expanded && overlay.description && (
+        <div className="overlay-item-desc">{overlay.description}</div>
+      )}
       {expanded && (
         <div className="overlay-item-layers">
           {overlay.layers.filter(l => l.weight > 0).map(l => {

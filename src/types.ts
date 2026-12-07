@@ -25,6 +25,13 @@ export interface ParcelProperties {
   density: number;       // derived: unitsres / lotarea * 1000
   flood_100yr: number;   // 0 or 1 — in FEMA 100yr floodplain
   flood_storm: number;   // 0 or 1 — in NYC DEP moderate stormwater zone
+  // Joined client-side from public/data/metrics (see metrics.ts)
+  canopy_pct?: number | null;
+  canopy_rank?: number | null;
+  transit_pct?: number | null;
+  walk_pct?: number | null;
+  commute?: number | null;        // minutes to the chosen destination
+  commute_score?: number | null;
 }
 
 export interface LayerInfo {
@@ -74,7 +81,11 @@ export type OverlayLayerId =
   | 'year_pct'
   | 'density_pct'
   | 'flood_100yr'
-  | 'flood_storm';
+  | 'flood_storm'
+  | 'canopy_rank'
+  | 'transit_pct'
+  | 'walk_pct'
+  | 'commute_score';
 
 export interface OverlayLayer {
   id: OverlayLayerId;
@@ -86,6 +97,7 @@ export interface OverlayLayer {
 export interface Overlay {
   id: string;        // uuid
   name: string;
+  description?: string;  // one-line stance, shown under the name
   created: string;   // ISO date string
   layers: OverlayLayer[];
 }
@@ -104,4 +116,8 @@ export const OVERLAY_FIELDS: Record<OverlayLayerId, {
   density_pct:  { label: 'Residential Density', description: 'Percentile rank of residential units per 1,000 sf lot area',  defaultInvert: false, isBinary: false },
   flood_100yr:  { label: '100yr Flood Risk',    description: 'In FEMA 100-year floodplain (1 = yes, 0 = no)',               defaultInvert: true,  isBinary: true  },
   flood_storm:  { label: 'Stormwater Risk',     description: 'In NYC DEP moderate stormwater flood zone (1 = yes, 0 = no)', defaultInvert: true,  isBinary: true  },
+  canopy_rank:  { label: 'Tree Canopy',         description: 'Percentile rank of tree canopy share within ~100 m (2021)',   defaultInvert: false, isBinary: false },
+  transit_pct:  { label: 'Transit Access',      description: 'Percentile rank of AM-peak subway service within walking distance', defaultInvert: false, isBinary: false },
+  walk_pct:     { label: 'Walkability',         description: 'Percentile rank of destinations, street connectivity and transit within 10 min walk', defaultInvert: false, isBinary: false },
+  commute_score:{ label: 'Commute Time',        description: 'Shorter typical subway+walk trip to your chosen destination scores higher (10 min = 100, 90 min = 0). Set a destination on the Commute Time layer.', defaultInvert: false, isBinary: false },
 };
