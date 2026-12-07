@@ -949,15 +949,22 @@ export default function App() {
         : 0;
       map.setPaintProperty('raster-park-score', 'raster-opacity', rasterOpacity);
 
-      // Polygon layer: fade IN at z13, full at z14
-      const polyOpacity = parkLayer.enabled
-        ? ['interpolate', ['linear'], ['zoom'],
-            13, 0,
-            14, parkLayer.opacity,
-          ]
-        : 0;
+      // Polygon layer is shared by two toggles:
+      //  - Park Access: fades IN at z13, full at z14 (raster hands off to polygons)
+      //  - Park Access (Polygons) preview: polygons at every zoom with tiles (z12+)
+      // The preview toggle wins when both are on.
+      const polyPreview = layers.find(l => l.id === 'polygon_park');
+      const polyOpacity = polyPreview?.enabled
+        ? polyPreview.opacity
+        : parkLayer.enabled
+          ? ['interpolate', ['linear'], ['zoom'],
+              13, 0,
+              14, parkLayer.opacity,
+            ]
+          : 0;
+      const polyVisible = parkLayer.enabled || !!polyPreview?.enabled;
       map.setPaintProperty('parcels-polygon-park', 'fill-opacity', polyOpacity);
-      map.setLayoutProperty('parcels-polygon-park', 'visibility', parkLayer.enabled ? 'visible' : 'none');
+      map.setLayoutProperty('parcels-polygon-park', 'visibility', polyVisible ? 'visible' : 'none');
     }
 
     const colorMap: Record<string, unknown> = {
