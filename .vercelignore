@@ -1,5 +1,8 @@
-scripts/
-data/
+# Root-anchored: an unanchored "data/" also matched public/data/, which
+# silently dropped every static /data/* file (open spaces, school zones,
+# flood polygons, 311 + forecast JSON) from deploys since Mar 22.
+/scripts/
+/data/
 # ERA5 bins served from GitHub raw — excluded from Vercel deployment
 public/data/soil_globe_texture_2020.bin
 public/data/soil_globe_texture_2021.bin
