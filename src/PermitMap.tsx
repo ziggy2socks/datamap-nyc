@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { basemapStyle } from './basemap';
 import './PermitMap.css';
 import type { Permit } from './permit-types';
 import {
@@ -17,27 +18,7 @@ import {
 
 const RESULT_LIMIT = 2500;
 
-const MAP_STYLE = {
-  version: 8 as const,
-  glyphs: 'https://fonts.openmaptiles.org/{fontstack}/{range}.pbf',
-  sources: {
-    carto: {
-      type: 'raster' as const,
-      tiles: ['https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png'],
-      tileSize: 256,
-      attribution: '© OpenStreetMap © CartoDB',
-    },
-    carto_labels: {
-      type: 'raster' as const,
-      tiles: ['https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png'],
-      tileSize: 256,
-    },
-  },
-  layers: [
-    { id: 'carto-base', type: 'raster' as const, source: 'carto', paint: { 'raster-opacity': 1 } },
-    { id: 'carto-labels', type: 'raster' as const, source: 'carto_labels', paint: { 'raster-opacity': 0.6 } },
-  ],
-};
+const MAP_STYLE = basemapStyle('dark', { labelOpacity: 0.6 });
 
 type SortField = 'date' | 'cost' | 'address';
 type SortDir = 'asc' | 'desc';

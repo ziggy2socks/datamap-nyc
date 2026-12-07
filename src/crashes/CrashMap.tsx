@@ -1,31 +1,12 @@
 import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { basemapStyle } from '../basemap';
 import { useCrashes } from './CrashContext';
 import { formatCrashAddress, formatCrashDate, crashSummary } from './crash-data';
 import type { Crash } from './types';
 
-const MAP_STYLE = {
-  version: 8 as const,
-  glyphs: 'https://fonts.openmaptiles.org/{fontstack}/{range}.pbf',
-  sources: {
-    carto: {
-      type: 'raster' as const,
-      tiles: ['https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png'],
-      tileSize: 256,
-      attribution: '© OpenStreetMap © CartoDB',
-    },
-    carto_labels: {
-      type: 'raster' as const,
-      tiles: ['https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png'],
-      tileSize: 256,
-    },
-  },
-  layers: [
-    { id: 'carto-base',   type: 'raster' as const, source: 'carto',        paint: { 'raster-opacity': 1 } },
-    { id: 'carto-labels', type: 'raster' as const, source: 'carto_labels', paint: { 'raster-opacity': 0.6 } },
-  ],
-};
+const MAP_STYLE = basemapStyle('dark', { labelOpacity: 0.6 });
 
 // Mode colors — dot fill
 const MODE_COLORS: Record<string, string> = {

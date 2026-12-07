@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { basemapStyle, firstLabelLayerId } from '../basemap';
 import { getComplaintColor } from './complaints';
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -18,27 +19,9 @@ interface Props {
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
-const MAP_STYLE = {
-  version: 8 as const,
-  glyphs: 'https://fonts.openmaptiles.org/{fontstack}/{range}.pbf',
-  sources: {
-    carto: {
-      type: 'raster' as const,
-      tiles: ['https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png'],
-      tileSize: 256,
-      attribution: '© OpenStreetMap © CartoDB',
-    },
-    carto_labels: {
-      type: 'raster' as const,
-      tiles: ['https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png'],
-      tileSize: 256,
-    },
-  },
-  layers: [
-    { id: 'carto-base',   type: 'raster' as const, source: 'carto' },
-    { id: 'carto-labels', type: 'raster' as const, source: 'carto_labels', paint: { 'raster-opacity': 0.5 } },
-  ],
-};
+const MAP_STYLE = basemapStyle('dark', { labelOpacity: 0.5 });
+// Heatmap draws beneath the basemap labels so place names stay legible.
+const LABELS_BEFORE_ID = firstLabelLayerId(MAP_STYLE);
 
 const NYC_CENTER: [number, number] = [-73.97, 40.70];
 const NYC_ZOOM = 10.5;
@@ -203,7 +186,7 @@ export function HeatmapView({ activeTypes, trendsTypes: _trendsTypes, onClearTyp
           'heatmap-radius':    ['interpolate',['linear'],['zoom'], 7, 4, 10, 8, 13, 18, 15, 30],
           'heatmap-opacity':   0.9,
         },
-      }, 'carto-labels');
+      }, LABELS_BEFORE_ID);
     }
   }, []);
 

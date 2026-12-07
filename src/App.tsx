@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import maplibregl from 'maplibre-gl';
 import { Protocol } from 'pmtiles';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import { basemapStyle } from './basemap';
 import type { ParcelProperties, SchoolZoneProperties, Layer, LayerInfo, Overlay } from './types';
 import { LAYER_GROUPS, LAYERS, LAND_USE_COLORS, LAND_USE_LABELS } from './layers';
 import { OverlayPanel } from './OverlayPanel';
@@ -181,20 +182,7 @@ function buildLandUseExpression() {
 }
 
 function buildMapStyle(): maplibregl.StyleSpecification {
-  return {
-    version: 8,
-    sources: {
-      'carto-light': {
-        type: 'raster',
-        tiles: ['https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}@2x.png'],
-        tileSize: 256,
-        attribution: '© <a href="https://carto.com">Carto</a> © <a href="https://openstreetmap.org">OpenStreetMap</a>',
-      },
-    },
-    layers: [
-      { id: 'carto-light', type: 'raster', source: 'carto-light' },
-    ],
-  };
+  return basemapStyle('light');
 }
 
 // ── Layer methodology panels ──────────────────────────────────
