@@ -5,20 +5,54 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { basemapStyle } from './basemap';
 import type { ParcelProperties, SchoolZoneProperties, Layer, LayerInfo, Overlay } from './types';
 import { LAYER_GROUPS, LAYERS, LAND_USE_COLORS, LAND_USE_LABELS } from './layers';
+import { rampGray, rampT, STOPS } from './ramp';
 import { OverlayPanel } from './OverlayPanel';
 import { initOverlays, computeComposite, getLayerBreakdown } from './overlays';
 import './App.css';
 
 type ZoneType = 'elementary' | 'middle' | 'high';
 
-// In dev: served locally. In production: set VITE_PMTILES_URL to external CDN URL.
-const PMTILES_URL = import.meta.env.VITE_PMTILES_URL ?? '/data/parcels.pmtiles';
-// Polygon PMTiles — separate file, served from same R2 bucket
+// Parcel footprint PMTiles on R2. VITE_PMTILES_URL (Vercel env) points at the
+// original point tileset; the polygon file sits beside it in the same bucket.
 const POLYGON_PMTILES_URL = import.meta.env.VITE_PMTILES_URL
   ? import.meta.env.VITE_PMTILES_URL.replace('parcels.pmtiles', 'parcels_polygon.pmtiles')
   : '/data/parcels_polygon.pmtiles';
-// R2 public CDN — raster park score tiles
-const R2_BASE = 'https://pub-c148dd69cdd64387884a3fe8b31e7420.r2.dev';
+
+// ── Parcel layer registry ─────────────────────────────────────
+// Sidebar layer id → MapLibre layer id (a dot layer plus a "-poly" fill twin).
+const PARCEL_DATA_LAYERS = [
+  { layerId: 'park_score',  mapId: 'parcels-park-score'  },
+  { layerId: 'flood_100yr', mapId: 'parcels-flood-100yr' },
+  { layerId: 'flood_storm', mapId: 'parcels-flood-storm' },
+  { layerId: 'numfloors',   mapId: 'parcels-height'      },
+  { layerId: 'density',     mapId: 'parcels-density'     },
+  { layerId: 'yearbuilt',   mapId: 'parcels-yearbuilt'   },
+  { layerId: 'landuse',     mapId: 'parcels-landuse'     },
+] as const;
+
+// Two geometric scales, one color language:
+//   <id>-block  tax blocks (parcels aggregated, area-weighted)  z9 → ~14
+//   <id>-poly   individual parcel footprints (MapPLUTO)          ~13.5 →
+// Parcel tiles thin out below z14 (too many tiny shapes per tile), so blocks
+// carry the city scale and the two crossfade over PARCEL_FADE. Every zoom
+// shows complete data; nothing pops in or out.
+const PARCEL_FADE: [number, number] = [13.5, 14.25];
+const MIN_ZOOM = 9;
+
+/**
+ * Opacity that crossfades blocks → parcels across PARCEL_FADE.
+ * `base` may be a number or a data expression (binary flood layers);
+ * zoom stays the top-level interpolate, as MapLibre requires.
+ */
+function fadeOpacity(base: unknown, tier: 'block' | 'poly'): unknown {
+  const [z0, z1] = PARCEL_FADE;
+  return tier === 'block'
+    ? ['interpolate', ['linear'], ['zoom'], z0, base, z1, 0]
+    : ['interpolate', ['linear'], ['zoom'], z0, 0, z1, base];
+}
+
+// Tax-block aggregate tiles, built by scripts/build_block_tiles.py
+const BLOCKS_PMTILES_URL = '/data/parcels_blocks.pmtiles';
 
 // Register PMTiles protocol
 const protocol = new Protocol();
@@ -56,117 +90,58 @@ function LayerInfoPanel({ info }: { info: LayerInfo }) {
 // ── Color helpers ─────────────────────────────────────────────
 
 function getParkScoreColor(score: number): string {
-  const stops = [
-    { t: 0,   rgb: [240, 237, 230] },
-    { t: 30,  rgb: [168, 204, 168] },
-    { t: 70,  rgb: [74,  138, 74]  },
-    { t: 100, rgb: [45,  110, 45]  },
-  ];
-  const s = Math.max(0, Math.min(100, score));
-  let lo = stops[0], hi = stops[1];
-  for (let i = 0; i < stops.length - 1; i++) {
-    if (s >= stops[i].t && s <= stops[i + 1].t) { lo = stops[i]; hi = stops[i + 1]; break; }
-  }
-  const f = lo.t === hi.t ? 0 : (s - lo.t) / (hi.t - lo.t);
-  return `rgb(${Math.round(lo.rgb[0] + (hi.rgb[0] - lo.rgb[0]) * f)},${Math.round(lo.rgb[1] + (hi.rgb[1] - lo.rgb[1]) * f)},${Math.round(lo.rgb[2] + (hi.rgb[2] - lo.rgb[2]) * f)})`;
+  return rampGray(rampT(score, STOPS.park_score));
 }
 
 function getHeightColor(floors: number): string {
-  const stops = [
-    { t: 0,  rgb: [240, 237, 230] },
-    { t: 5,  rgb: [190, 210, 230] },
-    { t: 15, rgb: [130, 170, 210] },
-    { t: 30, rgb: [74,  122, 170] },
-    { t: 60, rgb: [26,  74,  122] },
-  ];
-  const s = Math.max(0, Math.min(60, floors));
-  let lo = stops[0], hi = stops[1];
-  for (let i = 0; i < stops.length - 1; i++) {
-    if (s >= stops[i].t && s <= stops[i + 1].t) { lo = stops[i]; hi = stops[i + 1]; break; }
-  }
-  const f = lo.t === hi.t ? 0 : (s - lo.t) / (hi.t - lo.t);
-  return `rgb(${Math.round(lo.rgb[0] + (hi.rgb[0] - lo.rgb[0]) * f)},${Math.round(lo.rgb[1] + (hi.rgb[1] - lo.rgb[1]) * f)},${Math.round(lo.rgb[2] + (hi.rgb[2] - lo.rgb[2]) * f)})`;
+  return rampGray(rampT(floors, STOPS.numfloors));
 }
 
 function getYearBuiltColor(year: number): string {
-  if (!year) return 'rgb(240,237,230)';
-  const stops = [
-    { t: 1850, rgb: [96,  64,  16]  },
-    { t: 1900, rgb: [160, 128, 64]  },
-    { t: 1940, rgb: [192, 168, 96]  },
-    { t: 1970, rgb: [208, 196, 140] },
-    { t: 2000, rgb: [220, 210, 180] },
-    { t: 2020, rgb: [240, 237, 230] },
-  ];
-  const s = Math.max(1850, Math.min(2020, year));
-  let lo = stops[0], hi = stops[1];
-  for (let i = 0; i < stops.length - 1; i++) {
-    if (s >= stops[i].t && s <= stops[i + 1].t) { lo = stops[i]; hi = stops[i + 1]; break; }
-  }
-  const f = lo.t === hi.t ? 0 : (s - lo.t) / (hi.t - lo.t);
-  return `rgb(${Math.round(lo.rgb[0] + (hi.rgb[0] - lo.rgb[0]) * f)},${Math.round(lo.rgb[1] + (hi.rgb[1] - lo.rgb[1]) * f)},${Math.round(lo.rgb[2] + (hi.rgb[2] - lo.rgb[2]) * f)})`;
+  if (!year) return 'rgba(0,0,0,0)';
+  return rampGray(rampT(year, STOPS.yearbuilt, true));
 }
 
 // ── MapLibre expressions ──────────────────────────────────────
+//
+// Every layer uses the same monochrome ramp: white (low) → black (high).
+// One visual language across the map, so layers compare by value, not hue.
+// Breakpoints keep each dataset's original (non-linear) stops; only the
+// colors changed.
 
-// Park score palette — warm gray basemap → sage → deep forest green
-// Low scores dissolve into #F2EFE9 basemap; high scores = rich landscape green
-const YLGN9 = [
-  [0,   'rgba(238,234,226,0)'],   // transparent at 0 — park parcel exclusion handled separately
-  [5,   'rgb(226,230,214)'],      // barely-there sage tint
-  [20,  'rgb(196,215,178)'],      // pale sage
-  [35,  'rgb(156,196,140)'],      // light sage
-  [50,  'rgb(108,168,106)'],      // medium green
-  [65,  'rgb(66,138,74)'],        // forest sage
-  [80,  'rgb(30,106,46)'],        // deep green
-  [92,  'rgb(10,78,28)'],         // rich forest
-  [100, 'rgb(2,52,16)'],          // near-black forest
-];
+/** interpolate expression mapping each stop evenly onto the white→black ramp. */
+function grayRamp(input: unknown, stops: number[], reverse = false): unknown[] {
+  const n = stops.length - 1;
+  return [
+    'interpolate', ['linear'], input,
+    ...stops.flatMap((v, i) => [v, rampGray(reverse ? 1 - i / n : i / n)]),
+  ];
+}
 
 const PARK_SCORE_COLOR = [
   'case',
-  ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',
-  [
-    'interpolate', ['linear'], ['get', 'park_score'],
-    ...YLGN9.flat(),
-  ],
+  ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',   // park parcels themselves: excluded
+  grayRamp(['get', 'park_score'], STOPS.park_score),
 ];
 
-const HEIGHT_COLOR = [
-  'interpolate', ['linear'], ['get', 'numfloors'],
-  0,  'rgb(240,237,230)',
-  5,  'rgb(190,210,230)',
-  15, 'rgb(130,170,210)',
-  30, 'rgb(74,122,170)',
-  60, 'rgb(26,74,122)',
-];
+const HEIGHT_COLOR = grayRamp(['get', 'numfloors'], STOPS.numfloors);
 
-const DENSITY_COLOR = [
-  'interpolate', ['linear'],
+const DENSITY_COLOR = grayRamp(
   ['/', ['*', ['to-number', ['get', 'unitsres']], 1000], ['+', ['to-number', ['get', 'lotarea']], 1]],
-  0,    'rgb(240,237,230)',
-  0.5,  'rgb(224,196,208)',
-  2,    'rgb(192,128,160)',
-  5,    'rgb(160,80,112)',
-  10,   'rgb(106,24,64)',
-];
+  STOPS.density,
+);
 
+// Older = darker. Unknown year (0) is left transparent rather than painted "new".
 const YEARBUILT_COLOR = [
-  'interpolate', ['linear'], ['get', 'yearbuilt'],
-  0,    'rgb(240,237,230)',
-  1850, 'rgb(96,64,16)',
-  1900, 'rgb(160,128,64)',
-  1940, 'rgb(192,168,96)',
-  1970, 'rgb(208,196,140)',
-  2000, 'rgb(220,210,180)',
-  2020, 'rgb(240,237,230)',
+  'case',
+  ['<=', ['to-number', ['get', 'yearbuilt']], 0], 'rgba(0,0,0,0)',
+  grayRamp(['get', 'yearbuilt'], STOPS.yearbuilt, true),
 ];
 
-const FLOOD_100YR_COLOR = 'rgb(74,122,176)';
-const FLOOD_100YR_OPACITY = ['case', ['==', ['get', 'flood_100yr'], 1], 0.75, 0] as unknown as number;
+// Binary layers: in-zone parcels black; everything else hidden via opacity (sync effect).
+const FLOOD_100YR_COLOR = rampGray(1);
 
-const FLOOD_STORM_COLOR = 'rgb(122,74,176)';
-const FLOOD_STORM_OPACITY = ['case', ['==', ['get', 'flood_storm'], 1], 0.75, 0] as unknown as number;
+const FLOOD_STORM_COLOR = rampGray(1);
 
 function buildLandUseExpression() {
   const cases: unknown[] = ['match', ['get', 'landuse']];
@@ -357,7 +332,7 @@ function FloodDetail({ parcel, layer }: LayerDetailProps) {
   const is100yr = layer.id === 'flood_100yr';
   const value = is100yr ? parcel.flood_100yr : parcel.flood_storm;
   const inZone = value === 1;
-  const accentColor = is100yr ? '#4A7AB0' : '#7A4AB0';
+  const accentColor = layer.accentColor;
 
   return (
     <div className="layer-detail-section">
@@ -389,7 +364,7 @@ function LandUseDetail({ parcel, layer }: { parcel: ParcelProperties; layer: Lay
   return (
     <div className="layer-detail-section">
       <div className="layer-detail-header">
-        <div className="layer-detail-swatch" style={{ background: '#9B8EC4' }} />
+        <div className="layer-detail-swatch" style={{ background: layer.accentColor }} />
         <span className="layer-detail-name">Land Use</span>
         <button className="detail-info-btn" onClick={() => setShowInfo(v => !v)}>
           {showInfo ? '✕' : 'ⓘ'}
@@ -560,6 +535,7 @@ export default function App() {
       style: buildMapStyle(),
       center: [-73.9857, 40.7484],
       zoom: 12,
+      minZoom: MIN_ZOOM,
     });
 
     map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
@@ -582,33 +558,13 @@ export default function App() {
       const imgData = ctx.getImageData(0, 0, SZ, SZ);
       map.addImage('hatch-nodata', { width: SZ, height: SZ, data: imgData.data as unknown as Uint8Array });
 
-      // ── Raster tile layer (park score heatmap, z8–z13) ─────
-      // Sits below parcel dot/polygon layers; fades out at z14 where polygons take over
-      map.addSource('raster-park-score', {
-        type: 'raster',
-        tiles: [`${R2_BASE}/raster/park_score/{z}/{x}/{y}.png`],
-        tileSize: 256,
-        minzoom: 8,
-        maxzoom: 13,
-      });
-      map.addLayer({
-        id: 'raster-park-score',
-        type: 'raster',
-        source: 'raster-park-score',
-        maxzoom: 15,
-        paint: {
-          'raster-opacity': 0,           // hidden by default; set via setPaintProperty when toggled
-          'raster-fade-duration': 400,
-        },
-      });
-
       // ── Flood polygon reference layers ──────────────────────
       // Semi-transparent fills showing the raw source geometry (FEMA / NYC DEP polygons)
       // These sit BELOW parcel dots — parcel dots remain clickable on top
       [
-        { id: 'flood-poly-100yr',  url: '/data/flood_100yr.geojson',   color: 'rgba(74,122,176,0.18)',  stroke: 'rgba(74,122,176,0.45)' },
-        { id: 'flood-poly-storm',  url: '/data/flood_moderate.geojson', color: 'rgba(122,74,176,0.18)', stroke: 'rgba(122,74,176,0.45)' },
-        { id: 'open-space-poly',   url: '/data/open_spaces.geojson?v=13',   color: 'rgba(74,138,74,0.18)',  stroke: 'rgba(74,138,74,0.40)' },
+        { id: 'flood-poly-100yr',  url: '/data/flood_100yr.geojson',   color: 'rgba(17,17,17,0.10)', stroke: 'rgba(17,17,17,0.45)' },
+        { id: 'flood-poly-storm',  url: '/data/flood_moderate.geojson', color: 'rgba(17,17,17,0.10)', stroke: 'rgba(17,17,17,0.45)' },
+        { id: 'open-space-poly',   url: '/data/open_spaces.geojson?v=13',   color: 'rgba(17,17,17,0.10)', stroke: 'rgba(17,17,17,0.40)' },
       ].forEach(({ id, url, color, stroke }) => {
         map.addSource(id, { type: 'geojson', data: url });
         map.addLayer({
@@ -655,14 +611,7 @@ export default function App() {
           source: `school-zones-${zt}`,
           filter: ['to-boolean', ['get', 'ela_percentile']],
           paint: {
-            'fill-color': [
-              'interpolate', ['linear'], ['get', 'ela_percentile'],
-              0,   'rgb(245,240,232)',
-              25,  'rgb(200,221,184)',
-              50,  'rgb(140,185,140)',
-              75,  'rgb(80,150,80)',
-              100, 'rgb(45,122,45)',
-            ],
+            'fill-color': grayRamp(['get', 'ela_percentile'], STOPS.ela_percentile) as maplibregl.DataDrivenPropertyValueSpecification<string>,
             'fill-opacity': 0,
           },
           layout: { visibility: 'none' },
@@ -682,16 +631,13 @@ export default function App() {
         });
       });
 
-      // Full URL for external CDN, relative URL for local dev
-      const pmtilesFullUrl = PMTILES_URL.startsWith('http')
-        ? PMTILES_URL
-        : `${window.location.origin}${PMTILES_URL}`;
-      map.addSource('parcels', {
+      // Tax-block aggregates (city scale)
+      map.addSource('parcels-blocks', {
         type: 'vector',
-        url: `pmtiles://${pmtilesFullUrl}`,
+        url: `pmtiles://${window.location.origin}${BLOCKS_PMTILES_URL}`,
       });
 
-      // Polygon PMTiles source (separate file — MapPLUTO fill geometry)
+      // Parcel footprints (neighbourhood scale and closer)
       const polygonPmtilesUrl = POLYGON_PMTILES_URL.startsWith('http')
         ? POLYGON_PMTILES_URL
         : `${window.location.origin}${POLYGON_PMTILES_URL}`;
@@ -699,89 +645,43 @@ export default function App() {
         type: 'vector',
         url: `pmtiles://${polygonPmtilesUrl}`,
       });
-      // Polygon fill layer for park access preview — initially hidden
-      map.addLayer({
-        id: 'parcels-polygon-park',
-        type: 'fill',
-        source: 'parcels-polygon',
-        'source-layer': 'parcels_polygon',
-        paint: {
-          'fill-color': [
-            'case',
-            ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',
-            ['interpolate', ['linear'], ['get', 'park_score'],
-              0,   '#ffffe5',
-              12,  '#f7fcb9',
-              25,  '#d9f0a3',
-              37,  '#addd8e',
-              50,  '#78c679',
-              62,  '#41ab5d',
-              75,  '#238b45',
-              87,  '#006d2c',
-              100, '#004d1b',
-            ],
-          ],
-          'fill-opacity': 0.85,
-          'fill-outline-color': 'rgba(0,77,27,0.15)',
-        },
-        layout: { visibility: 'none' },
-      });
 
-      const circleRadius = [
-        'interpolate', ['linear'], ['zoom'],
-        10, 1.5, 13, 3, 15, 6, 17, 12,
-      ] as maplibregl.DataDrivenPropertyValueSpecification<number>;
-
-      const addParcelLayer = (id: string, color: unknown, visible: boolean) => {
+      // ── Parcel data layers ─────────────────────────────────
+      // Each data layer is drawn at both scales from the same color
+      // expression; the sync effect crossfades them over PARCEL_FADE.
+      const addParcelLayer = (id: string) => {
         map.addLayer({
-          id,
-          type: 'circle',
-          source: 'parcels',
-          'source-layer': 'parcels',
-          paint: {
-            'circle-color': color as maplibregl.DataDrivenPropertyValueSpecification<string>,
-            'circle-radius': circleRadius,
-            'circle-stroke-width': 0,
-            'circle-opacity': 0.75,
-          },
-          layout: { visibility: visible ? 'visible' : 'none' },
+          id: `${id}-block`,
+          type: 'fill',
+          source: 'parcels-blocks',
+          'source-layer': 'parcels_blocks',
+          maxzoom: PARCEL_FADE[1],
+          paint: { 'fill-color': 'rgba(0,0,0,0)', 'fill-opacity': 0, 'fill-antialias': true },
+          layout: { visibility: 'none' },
+        });
+        map.addLayer({
+          id: `${id}-poly`,
+          type: 'fill',
+          source: 'parcels-polygon',
+          'source-layer': 'parcels_polygon',
+          minzoom: PARCEL_FADE[0],
+          paint: { 'fill-color': 'rgba(0,0,0,0)', 'fill-opacity': 0, 'fill-antialias': true },
+          layout: { visibility: 'none' },
         });
       };
 
-      addParcelLayer('parcels-park-score',  PARK_SCORE_COLOR,         true);
-      addParcelLayer('parcels-flood-100yr', FLOOD_100YR_COLOR,        false);
-      addParcelLayer('parcels-flood-storm', FLOOD_STORM_COLOR,        false);
-      addParcelLayer('parcels-height',      HEIGHT_COLOR,             false);
-      addParcelLayer('parcels-density',     DENSITY_COLOR,            false);
-      addParcelLayer('parcels-yearbuilt',   YEARBUILT_COLOR,          false);
-      addParcelLayer('parcels-landuse',     buildLandUseExpression(), false);
+      PARCEL_DATA_LAYERS.forEach(({ mapId }) => addParcelLayer(mapId));
+      // Composite overlay (color set when an overlay is applied)
+      addParcelLayer('parcels-overlay');
 
-      // Composite overlay layer (initially hidden, updated when overlay is applied)
+      // Hover outline on the parcel under the cursor
       map.addLayer({
-        id: 'parcels-overlay',
-        type: 'circle',
-        source: 'parcels',
-        'source-layer': 'parcels',
-        paint: {
-          'circle-color': 'rgba(0,0,0,0)',
-          'circle-radius': circleRadius,
-          'circle-opacity': 0,
-        },
-        layout: { visibility: 'none' },
-      });
-
-      // Hover ring
-      map.addLayer({
-        id: 'parcels-hover',
-        type: 'circle',
-        source: 'parcels',
-        'source-layer': 'parcels',
-        paint: {
-          'circle-color': 'rgba(26,24,20,0)',
-          'circle-radius': circleRadius,
-          'circle-stroke-width': 2,
-          'circle-stroke-color': 'rgba(26,24,20,0.6)',
-        },
+        id: 'parcels-hover-poly',
+        type: 'line',
+        source: 'parcels-polygon',
+        'source-layer': 'parcels_polygon',
+        minzoom: PARCEL_FADE[0],
+        paint: { 'line-color': 'rgba(26,24,20,0.85)', 'line-width': 1.5 },
         filter: ['==', ['get', 'bbl'], ''],
       });
 
@@ -792,7 +692,9 @@ export default function App() {
         }
       };
 
-      const PARCEL_LAYER_IDS = ['parcels-park-score','parcels-flood-100yr','parcels-flood-storm','parcels-height','parcels-density','parcels-yearbuilt','parcels-landuse','parcels-overlay'];
+      // Only parcel footprints are clickable — blocks are an aggregate with no address
+      const PARCEL_LAYER_IDS = [...PARCEL_DATA_LAYERS.map(l => l.mapId), 'parcels-overlay']
+        .map(id => `${id}-poly`);
       PARCEL_LAYER_IDS.forEach(id => map.on('click', id, handleClick));
 
       // School zone click handlers
@@ -814,7 +716,7 @@ export default function App() {
       let hoveredBBL = '';
       const setHover = (bbl: string) => {
         hoveredBBL = bbl;
-        map.setFilter('parcels-hover', ['==', ['get', 'bbl'], bbl]);
+        map.setFilter('parcels-hover-poly', ['==', ['get', 'bbl'], bbl]);
       };
 
       PARCEL_LAYER_IDS.forEach(layerId => {
@@ -873,30 +775,26 @@ export default function App() {
       'case',
       // Exclude park parcels (park_score = -1)
       ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',
-      [
-        'interpolate', ['linear'], weightedSum,
-        0,   'rgb(245,240,230)',
-        20,  'rgb(235,215,180)',
-        40,  'rgb(220,185,120)',
-        60,  'rgb(195,145,60)',
-        80,  'rgb(160,100,20)',
-        100, 'rgb(120,60,10)',
-      ],
+      grayRamp(weightedSum, STOPS.composite),
     ];
   };
 
-  // Sync active overlay to map
+  // Sync active overlay to map (blocks + parcels, same crossfade as layers)
   useEffect(() => {
     if (!mapLoaded || !mapInstance.current) return;
     const map = mapInstance.current;
     const isActive = activeOverlay !== null;
+    const vis = isActive ? 'visible' : 'none';
 
-    map.setLayoutProperty('parcels-overlay', 'visibility', isActive ? 'visible' : 'none');
+    map.setLayoutProperty('parcels-overlay-block', 'visibility', vis);
+    map.setLayoutProperty('parcels-overlay-poly', 'visibility', vis);
 
     if (isActive) {
-      const colorExpr = buildOverlayColorExpr(activeOverlay);
-      map.setPaintProperty('parcels-overlay', 'circle-color', colorExpr as maplibregl.DataDrivenPropertyValueSpecification<string>);
-      map.setPaintProperty('parcels-overlay', 'circle-opacity', 0.8);
+      const colorExpr = buildOverlayColorExpr(activeOverlay) as maplibregl.DataDrivenPropertyValueSpecification<string>;
+      map.setPaintProperty('parcels-overlay-block', 'fill-color', colorExpr);
+      map.setPaintProperty('parcels-overlay-poly', 'fill-color', colorExpr);
+      map.setPaintProperty('parcels-overlay-block', 'fill-opacity', fadeOpacity(0.85, 'block'));
+      map.setPaintProperty('parcels-overlay-poly', 'fill-opacity', fadeOpacity(0.85, 'poly'));
     }
   }, [activeOverlay, mapLoaded]);
 
@@ -926,47 +824,6 @@ export default function App() {
     if (!mapLoaded || !mapInstance.current) return;
     const map = mapInstance.current;
 
-    const layerMap: Record<string, string> = {
-      park_score:       'parcels-park-score',
-      flood_100yr:      'parcels-flood-100yr',
-      flood_storm:      'parcels-flood-storm',
-      numfloors:        'parcels-height',
-      density:          'parcels-density',
-      yearbuilt:        'parcels-yearbuilt',
-      landuse:          'parcels-landuse',
-      open_space_polys: 'open-space-poly-fill',  // primary layer; outline synced via polyRefMap
-    };
-
-    // Raster layer — zoom-aware opacity crossfade with polygon layer
-    // z8–z13: raster visible; z14+: polygon takes over
-    const parkLayer = layers.find(l => l.id === 'park_score');
-    if (parkLayer) {
-      const rasterOpacity = parkLayer.enabled
-        ? ['interpolate', ['linear'], ['zoom'],
-            12, parkLayer.opacity,
-            14, 0,
-          ]
-        : 0;
-      map.setPaintProperty('raster-park-score', 'raster-opacity', rasterOpacity);
-
-      // Polygon layer is shared by two toggles:
-      //  - Park Access: fades IN at z13, full at z14 (raster hands off to polygons)
-      //  - Park Access (Polygons) preview: polygons at every zoom with tiles (z12+)
-      // The preview toggle wins when both are on.
-      const polyPreview = layers.find(l => l.id === 'polygon_park');
-      const polyOpacity = polyPreview?.enabled
-        ? polyPreview.opacity
-        : parkLayer.enabled
-          ? ['interpolate', ['linear'], ['zoom'],
-              13, 0,
-              14, parkLayer.opacity,
-            ]
-          : 0;
-      const polyVisible = parkLayer.enabled || !!polyPreview?.enabled;
-      map.setPaintProperty('parcels-polygon-park', 'fill-opacity', polyOpacity);
-      map.setLayoutProperty('parcels-polygon-park', 'visibility', polyVisible ? 'visible' : 'none');
-    }
-
     const colorMap: Record<string, unknown> = {
       park_score:   PARK_SCORE_COLOR,
       flood_100yr:  FLOOD_100YR_COLOR,
@@ -975,63 +832,46 @@ export default function App() {
       density:      DENSITY_COLOR,
       yearbuilt:    YEARBUILT_COLOR,
       landuse:      buildLandUseExpression(),
-      open_space_polys: null, // fill layer — color set at init, opacity controlled only
     };
 
-    // Binary layers use per-feature opacity expressions; others use uniform opacity
-    const opacityMap: Record<string, unknown> = {
-      flood_100yr: FLOOD_100YR_OPACITY,
-      flood_storm: FLOOD_STORM_OPACITY,
-    };
+    // Binary layers. Parcels: in zone or not. Blocks carry the share of
+    // block area in the zone (0–1), so opacity scales with it.
+    const binaryOpacity = (field: string, k: number, tier: 'block' | 'poly') =>
+      tier === 'poly'
+        ? ['case', ['==', ['get', field], 1], k, 0]
+        : ['*', k, ['coalesce', ['get', field], 0]];
 
-    // Polygon reference layers — show/hide with their parent layer
+    // Reference geometry shown alongside a layer (opacity-controlled)
     const polyRefMap: Record<string, string[]> = {
       flood_100yr:      ['flood-poly-100yr-fill', 'flood-poly-100yr-outline'],
       flood_storm:      ['flood-poly-storm-fill', 'flood-poly-storm-outline'],
-      open_space_polys: ['open-space-poly-fill',  'open-space-poly-outline'],
     };
 
-    // Layers that use fill geometry instead of circle
-    // polygon_park is handled by the raster/polygon crossfade above (not here)
-    const fillLayers = new Set(['open_space_polys']);
-
-    // Layers that use opacity (not layout visibility) for show/hide
-    const opacityControlled = new Set(['open_space_polys']);
-
     layers.forEach(layer => {
-      const mapLayerId = layerMap[layer.id];
-      if (!mapLayerId) return;
-      const vis = layer.enabled ? 'visible' : 'none';
-      // Only set layout visibility for non-opacity-controlled layers
-      if (!opacityControlled.has(layer.id)) {
-        map.setLayoutProperty(mapLayerId, 'visibility', vis);
+      // Open Space Boundaries: a plain fill, opacity controls show/hide
+      if (layer.id === 'open_space_polys') {
+        map.setPaintProperty('open-space-poly-fill', 'fill-opacity', layer.enabled ? layer.opacity : 0);
+        map.setPaintProperty('open-space-poly-outline', 'line-opacity', layer.enabled ? 0.45 : 0);
+        return;
       }
 
-      // Sync polygon reference layers (opacity-based, always visible in layout)
-      const polyIds = polyRefMap[layer.id] ?? [];
-      polyIds.forEach(polyId => {
-        const isFill = polyId.endsWith('-fill');
-        const isLine = polyId.endsWith('-outline');
-        if (isFill) map.setPaintProperty(polyId, 'fill-opacity', layer.enabled ? 0.18 : 0);
-        if (isLine) map.setPaintProperty(polyId, 'line-opacity', layer.enabled ? 0.45 : 0);
+      (polyRefMap[layer.id] ?? []).forEach(polyId => {
+        if (polyId.endsWith('-fill'))    map.setPaintProperty(polyId, 'fill-opacity', layer.enabled ? 0.18 : 0);
+        if (polyId.endsWith('-outline')) map.setPaintProperty(polyId, 'line-opacity', layer.enabled ? 0.45 : 0);
       });
 
-      if (fillLayers.has(layer.id)) {
-        // Fill layer — opacity controls show/hide (layout visibility stays 'visible')
-        map.setPaintProperty(mapLayerId, 'fill-opacity', layer.enabled ? layer.opacity : 0);
-      } else {
-        // Circle layer — set color + opacity
-        const color = colorMap[layer.id];
-        if (color !== null) {
-          map.setPaintProperty(mapLayerId, 'circle-color', color as maplibregl.DataDrivenPropertyValueSpecification<string>);
-        }
-        const opacityExpr = opacityMap[layer.id];
-        // park_score dots fade out below z14 (raster takes over there)
-        const dotOpacity = (layer.id === 'park_score' && layer.enabled)
-          ? ['interpolate', ['linear'], ['zoom'], 13, 0, 14.5, layer.opacity]
-          : (opacityExpr !== undefined ? opacityExpr : layer.opacity);
-        map.setPaintProperty(mapLayerId, 'circle-opacity', dotOpacity);
-      }
+      const entry = PARCEL_DATA_LAYERS.find(l => l.layerId === layer.id);
+      if (!entry) return;
+      const vis = layer.enabled ? 'visible' : 'none';
+      const color = colorMap[layer.id] as maplibregl.DataDrivenPropertyValueSpecification<string>;
+      (['block', 'poly'] as const).forEach(tier => {
+        const id = `${entry.mapId}-${tier}`;
+        map.setLayoutProperty(id, 'visibility', vis);
+        if (!layer.enabled) return;
+        map.setPaintProperty(id, 'fill-color', color);
+        const base = layer.type === 'binary' ? binaryOpacity(layer.id, layer.opacity, tier) : layer.opacity;
+        map.setPaintProperty(id, 'fill-opacity', fadeOpacity(base, tier));
+      });
     });
   }, [layers, mapLoaded]);
 
