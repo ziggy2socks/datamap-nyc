@@ -10,6 +10,7 @@ import { useState } from 'react';
 import type { Overlay, OverlayLayer, OverlayLayerId } from './types';
 import { OVERLAY_FIELDS } from './types';
 import { createOverlay, updateOverlay, deleteOverlay } from './overlays';
+import { FIELD_GRAYS } from './ramp';
 
 interface OverlayPanelProps {
   overlays: Overlay[];
@@ -182,17 +183,9 @@ function OverlayBuilder({ initial, onSave, onCancel }: BuilderProps) {
   );
 }
 
-// ── Field accent colors for weight bar ───────────────────────
+// ── Component tones for weight bar (monochrome, shared with detail panel)
 
-const FIELD_COLORS: Record<OverlayLayerId, string> = {
-  park_score:  '#4A8A4A',
-  el_ela_pct:  '#7AB87A',
-  floors_pct:  '#4A7AAA',
-  year_pct:    '#A08040',
-  density_pct: '#B06080',
-  flood_100yr: '#4A7AB0',
-  flood_storm: '#7A4AB0',
-};
+const FIELD_COLORS = FIELD_GRAYS as Record<OverlayLayerId, string>;
 
 // ── Overlay list item ─────────────────────────────────────────
 

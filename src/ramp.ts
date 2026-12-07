@@ -38,3 +38,17 @@ export const STOPS = {
   ela_percentile: [0, 25, 50, 75, 100],
   composite: [0, 20, 40, 60, 80, 100],
 };
+
+/**
+ * Distinct grays for overlay components (weight bars, breakdown dots), so a
+ * stacked weight bar still reads as separate segments without hue.
+ */
+export const FIELD_GRAYS: Record<string, string> = {
+  park_score:  rampGray(1.0),
+  el_ela_pct:  rampGray(0.84),
+  floors_pct:  rampGray(0.68),
+  year_pct:    rampGray(0.52),
+  density_pct: rampGray(0.38),
+  flood_100yr: rampGray(0.25),
+  flood_storm: rampGray(0.14),
+};

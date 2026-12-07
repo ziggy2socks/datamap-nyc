@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { basemapStyle } from './basemap';
 import type { ParcelProperties, SchoolZoneProperties, Layer, LayerInfo, Overlay } from './types';
 import { LAYER_GROUPS, LAYERS, LAND_USE_COLORS, LAND_USE_LABELS } from './layers';
-import { rampGray, rampT, STOPS } from './ramp';
+import { FIELD_GRAYS, RAMP_ACCENT, rampGray, rampT, STOPS } from './ramp';
 import { OverlayPanel } from './OverlayPanel';
 import { initOverlays, computeComposite, getLayerBreakdown } from './overlays';
 import './App.css';
@@ -39,6 +39,9 @@ const PARCEL_DATA_LAYERS = [
 const PARCEL_FADE: [number, number] = [13.5, 14.25];
 const MIN_ZOOM = 9;
 
+// Must match the breakpoint in App.css
+const MOBILE_QUERY = '(max-width: 768px)';
+
 /**
  * Opacity that crossfades blocks → parcels across PARCEL_FADE.
  * `base` may be a number or a data expression (binary flood layers);
@@ -59,15 +62,7 @@ const protocol = new Protocol();
 maplibregl.addProtocol('pmtiles', protocol.tile);
 
 // ── Overlay breakdown colors (matching OverlayPanel.tsx FIELD_COLORS) ────────
-const BREAKDOWN_COLORS = {
-  park_score:  '#238b45',
-  el_ela_pct:  '#7AB87A',
-  floors_pct:  '#4A7AAA',
-  year_pct:    '#A08040',
-  density_pct: '#B06080',
-  flood_100yr: '#4A7AB0',
-  flood_storm: '#7A4AB0',
-};
+const BREAKDOWN_COLORS = FIELD_GRAYS;
 
 // ── Shared info panel ────────────────────────────────────────
 
@@ -176,7 +171,7 @@ function ParkScoreDetail({ parcel, layer }: { parcel: ParcelProperties; layer: L
   return (
     <div className="layer-detail-section">
       <div className="layer-detail-header">
-        <div className="layer-detail-swatch" style={{ background: '#4A8A4A' }} />
+        <div className="layer-detail-swatch" style={{ background: color }} />
         <span className="layer-detail-name">Park Access</span>
         <button className="detail-info-btn" onClick={() => setShowInfo(v => !v)}>
           {showInfo ? '✕' : 'ⓘ'}
@@ -196,7 +191,7 @@ function ParkScoreDetail({ parcel, layer }: { parcel: ParcelProperties; layer: L
         <div className="layer-detail-excluded">Open space parcel — not ranked</div>
       ) : (
         <div className="layer-detail-score">
-          <div className="layer-detail-score-value" style={{ color }}>
+          <div className="layer-detail-score-value" style={{ color: 'var(--text)' }}>
             {score}<span className="layer-detail-score-denom">/100</span>
           </div>
           <div className="layer-detail-bar">
@@ -218,7 +213,7 @@ function HeightDetail({ parcel, layer }: { parcel: ParcelProperties; layer: Laye
   return (
     <div className="layer-detail-section">
       <div className="layer-detail-header">
-        <div className="layer-detail-swatch" style={{ background: '#4A7AAA' }} />
+        <div className="layer-detail-swatch" style={{ background: color }} />
         <span className="layer-detail-name">Building Height</span>
         <button className="detail-info-btn" onClick={() => setShowInfo(v => !v)}>
           {showInfo ? '✕' : 'ⓘ'}
@@ -230,7 +225,7 @@ function HeightDetail({ parcel, layer }: { parcel: ParcelProperties; layer: Laye
         <div className="layer-detail-excluded">No height data</div>
       ) : (
         <div className="layer-detail-score">
-          <div className="layer-detail-score-value" style={{ color }}>
+          <div className="layer-detail-score-value" style={{ color: 'var(--text)' }}>
             {floors}<span className="layer-detail-score-denom"> fl</span>
           </div>
           <div className="layer-detail-bar">
@@ -256,16 +251,12 @@ function DensityDetail({ parcel, layer }: { parcel: ParcelProperties; layer: Lay
     density < 5   ? 'Medium–high' :
     density < 10  ? 'High' : 'Very high';
 
-  const color = density === 0 ? 'var(--text-tertiary)'
-    : density < 0.5  ? 'rgb(224,196,208)'
-    : density < 2    ? 'rgb(192,128,160)'
-    : density < 5    ? 'rgb(160,80,112)'
-    : 'rgb(106,24,64)';
+  const color = density === 0 ? 'var(--text-tertiary)' : rampGray(rampT(density, STOPS.density));
 
   return (
     <div className="layer-detail-section">
       <div className="layer-detail-header">
-        <div className="layer-detail-swatch" style={{ background: '#B06080' }} />
+        <div className="layer-detail-swatch" style={{ background: color }} />
         <span className="layer-detail-name">Residential Density</span>
         <button className="detail-info-btn" onClick={() => setShowInfo(v => !v)}>
           {showInfo ? '✕' : 'ⓘ'}
@@ -275,7 +266,7 @@ function DensityDetail({ parcel, layer }: { parcel: ParcelProperties; layer: Lay
         <LayerInfoPanel info={layer.info} />
       ) : (
         <div className="layer-detail-score">
-          <div className="layer-detail-score-value" style={{ color: density > 0 ? color : 'var(--text-tertiary)' }}>
+          <div className="layer-detail-score-value" style={{ color: density > 0 ? 'var(--text)' : 'var(--text-tertiary)' }}>
             {density > 0 ? density.toFixed(2) : '—'}
             {density > 0 && <span className="layer-detail-score-denom"> u/ksf</span>}
           </div>
@@ -307,7 +298,7 @@ function YearBuiltDetail({ parcel, layer }: { parcel: ParcelProperties; layer: L
   return (
     <div className="layer-detail-section">
       <div className="layer-detail-header">
-        <div className="layer-detail-swatch" style={{ background: '#A08040' }} />
+        <div className="layer-detail-swatch" style={{ background: color }} />
         <span className="layer-detail-name">Year Built</span>
         <button className="detail-info-btn" onClick={() => setShowInfo(v => !v)}>
           {showInfo ? '✕' : 'ⓘ'}
@@ -319,7 +310,7 @@ function YearBuiltDetail({ parcel, layer }: { parcel: ParcelProperties; layer: L
         <div className="layer-detail-excluded">No year data</div>
       ) : (
         <div className="layer-detail-score">
-          <div className="layer-detail-score-value" style={{ color }}>{year}</div>
+          <div className="layer-detail-score-value" style={{ color: 'var(--text)' }}>{year}</div>
           <div className="layer-detail-interp">{era}</div>
         </div>
       )}
@@ -405,15 +396,15 @@ const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
 };
 
 const ZONE_TYPE_COLORS: Record<ZoneType, string> = {
-  elementary: '#4A8A4A',
-  middle: '#7A4AB0',
-  high: '#4A7AAA',
+  elementary: RAMP_ACCENT,
+  middle: RAMP_ACCENT,
+  high: RAMP_ACCENT,
 };
 
 function SchoolZoneDetail({ zone }: { zone: SchoolZoneProperties }) {
   const [showInfo, setShowInfo] = useState(false);
   const zoneType = (zone.zone_type || 'elementary') as ZoneType;
-  const color = ZONE_TYPE_COLORS[zoneType] ?? '#4A8A4A';
+  const color = ZONE_TYPE_COLORS[zoneType] ?? RAMP_ACCENT;
   const typeLabel = ZONE_TYPE_LABELS[zoneType] ?? 'School';
 
   const formatScore = (score: number | null) =>
@@ -423,7 +414,7 @@ function SchoolZoneDetail({ zone }: { zone: SchoolZoneProperties }) {
     att != null ? `${Math.round(att * 100)}%` : '—';
 
   const elaColor = zone.ela_percentile != null
-    ? `rgb(${Math.round(45 + (200 * (1 - zone.ela_percentile / 100)))}, ${Math.round(122 + (118 * zone.ela_percentile / 100))}, ${Math.round(45 + (45 * (1 - zone.ela_percentile / 100)))})`
+    ? 'var(--text)'
     : 'var(--text-tertiary)';
 
   return (
@@ -515,6 +506,8 @@ export default function App() {
   const [layers, setLayers] = useState<Layer[]>(LAYERS);
   const [expandedInfo, setExpandedInfo] = useState<string | null>(null);
   const [selectedParcel, setSelectedParcel] = useState<ParcelProperties | null>(null);
+  // Mobile: layer sidebar is a slide-out drawer, collapsed by default
+  const [navOpen, setNavOpen] = useState(false);
   const [selectedSchoolZone, setSelectedSchoolZone] = useState<SchoolZoneProperties | null>(null);
   const [activeZoneType, setActiveZoneType] = useState<ZoneType>('elementary');
   const [searchQuery, setSearchQuery] = useState('');
@@ -536,6 +529,8 @@ export default function App() {
       center: [-73.9857, 40.7484],
       zoom: 12,
       minZoom: MIN_ZOOM,
+      // Collapsed (ⓘ) credits; the full strip ate a third of a phone screen
+      attributionControl: { compact: true },
     });
 
     map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
@@ -711,6 +706,25 @@ export default function App() {
           map.on('mousemove', lid, () => { map.getCanvas().style.cursor = 'pointer'; });
           map.on('mouseleave', lid, () => { map.getCanvas().style.cursor = ''; });
         });
+      });
+
+      // Any map click: a parcel/zone hit selects (layer handlers above); a miss
+      // dismisses the detail panel. On phones, also close the layer drawer and
+      // nudge the map so the tapped parcel sits above the bottom sheet.
+      const ZONE_CLICK_IDS = ZONE_TYPES.flatMap(zt => [`school-zones-${zt}-fill`, `school-zones-${zt}-nodata`]);
+      map.on('click', (e) => {
+        const clickable = [...PARCEL_LAYER_IDS, ...ZONE_CLICK_IDS]
+          .filter(id => map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+        const hits = clickable.length ? map.queryRenderedFeatures(e.point, { layers: clickable }) : [];
+        if (hits.length === 0) {
+          setSelectedParcel(null);
+          setSelectedSchoolZone(null);
+          return;
+        }
+        if (window.matchMedia(MOBILE_QUERY).matches) {
+          setNavOpen(false);
+          map.easeTo({ center: e.lngLat, offset: [0, -window.innerHeight * 0.22], duration: 450 });
+        }
       });
 
       let hoveredBBL = '';
@@ -953,8 +967,20 @@ export default function App() {
 
   return (
     <div className="app">
+      {/* Mobile: drawer toggle + backdrop (hidden on desktop via CSS) */}
+      <button
+        className={`nav-toggle ${navOpen ? 'open' : ''}`}
+        aria-label={navOpen ? 'Close layers' : 'Open layers'}
+        aria-expanded={navOpen}
+        onClick={() => setNavOpen(o => !o)}
+      >
+        <span className="nav-toggle-icon" aria-hidden="true">{navOpen ? '✕' : '☰'}</span>
+        <span className="nav-toggle-label">Layers</span>
+      </button>
+      <div className={`nav-backdrop ${navOpen ? 'open' : ''}`} onClick={() => setNavOpen(false)} />
+
       {/* Left sidebar */}
-      <div className="sidebar">
+      <div className={`sidebar ${navOpen ? 'open' : ''}`}>
         <div className="sidebar-header">
           <div className="sidebar-title">DATAMAP<span className="sidebar-dot">·</span>NYC</div>
           <div className="sidebar-sub">Parcel intelligence</div>
@@ -1116,6 +1142,7 @@ export default function App() {
 
       {/* Detail panel — shows when parcel or school zone selected */}
       <div className={`detail-panel ${(selectedParcel || selectedSchoolZone) ? '' : 'hidden'}`}>
+        <div className="detail-handle" aria-hidden="true" />
         {/* Header — address if parcel, generic if zone-only */}
         <div className="detail-header">
           <div>
@@ -1146,7 +1173,7 @@ export default function App() {
                 const composite = computeComposite(props, activeOverlay);
                 const breakdown = getLayerBreakdown(props, activeOverlay);
                 const compositeColor = composite != null
-                  ? `rgb(${Math.round(120 + (125 * (1 - composite / 100)))},${Math.round(60 + (100 * composite / 100))},${Math.round(10 + (20 * (1 - composite / 100)))})`
+                  ? 'var(--text)'
                   : 'var(--text-tertiary)';
 
                 return (
@@ -1168,7 +1195,7 @@ export default function App() {
                           <div className="overlay-breakdown">
                             {breakdown.map(b => (
                               <div key={b.id} className="overlay-breakdown-row">
-                                <span className="overlay-breakdown-dot" style={{ background: BREAKDOWN_COLORS[b.id as keyof typeof BREAKDOWN_COLORS] ?? '#ccc' }} />
+                                <span className="overlay-breakdown-dot" style={{ background: BREAKDOWN_COLORS[b.id] ?? RAMP_ACCENT }} />
                                 <span className="overlay-breakdown-label">{b.label}</span>
                                 <span className="overlay-breakdown-val">
                                   {b.raw != null ? `${Math.round(b.raw)}` : '—'}
