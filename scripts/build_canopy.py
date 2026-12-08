@@ -43,13 +43,19 @@ share = np.where(den > 0.05, num / np.maximum(den, 1e-6), np.nan)   # share of l
 del num, den, canopy
 
 print("[sample] parcels", flush=True)
-p = gpd.read_file(PROC / "parcels.geojson", engine="pyogrio", columns=["bbl"]).to_crs(crs)
+p = gpd.read_file(PROC / "parcels.geojson", engine="pyogrio", columns=["bbl", "park_score"]).to_crs(crs)
 p["bbl"] = p["bbl"].astype(str).str.split(".").str[0]
 inv = ~transform
 cols, rows = inv * (p.geometry.x.values, p.geometry.y.values)
 r = np.clip(rows.astype(int), 0, share.shape[0] - 1)
 c = np.clip(cols.astype(int), 0, share.shape[1] - 1)
 v = share[r, c] * 100
+# Park/open-space parcels ARE the canopy, not beneficiaries of it: leave them
+# unscored and out of the ranking (same as Park Access). Their trees still
+# count in the 200 m window of every neighbouring parcel.
+is_park = pd.to_numeric(p["park_score"], errors="coerce").fillna(0).values < 0
+v = np.where(is_park, np.nan, v)
+print(f"  park parcels excluded: {is_park.sum():,}", flush=True)
 out = pd.DataFrame({"bbl": p["bbl"], "canopy_pct": np.round(v, 1)})
 out["canopy_rank"] = (out["canopy_pct"].rank(pct=True) * 100).round(1)
 out.to_parquet(PROC / "parcel_canopy.parquet", index=False)

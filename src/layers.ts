@@ -67,7 +67,7 @@ export const LAYER_GROUPS: LayerGroup[] = [
           how: 'From the 2021 NYC land-cover map (6-inch resolution, derived from LiDAR and aerial imagery). Tree canopy is any crown taller than 8 ft, including street trees and backyard trees. Each parcel takes the canopy share of the surrounding window; the citywide median is about 19%.',
           formula: 'canopy % = canopy cells / land cells, 200 m window',
           source: 'NYC Land Cover 2021 (6 in), The Nature Conservancy New York Cities Program / University of Vermont Spatial Analysis Lab (zenodo.org/records/14053441).',
-          caveats: 'Measures canopy around the parcel, not on the lot alone. Water is excluded from the denominator. Overlays use the percentile rank of this value.',
+          caveats: 'Parks and open-space parcels are left blank and unranked — they are the canopy rather than places that benefit from it — but their trees do count toward neighbouring parcels. Measures canopy around the parcel, not on the lot alone. Water is excluded from the denominator. Overlays use the percentile rank of this value.',
         },
         property: 'canopy_pct' as keyof import('./types').ParcelProperties,
         type: 'continuous',
