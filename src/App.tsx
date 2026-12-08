@@ -65,8 +65,11 @@ const MOBILE_QUERY = '(max-width: 768px)';
  */
 function fadeOpacity(base: unknown, tier: 'block' | 'poly'): unknown {
   const [z0, z1] = PARCEL_FADE;
+  // Blocks never fade out: they stay underneath as a continuous floor, so a
+  // lot that is missing or still loading shows its block's value instead of
+  // a white hole. Parcels fade in on top.
   return tier === 'block'
-    ? ['interpolate', ['linear'], ['zoom'], z0, base, z1, 0]
+    ? base
     : ['interpolate', ['linear'], ['zoom'], z0, 0, z1, base];
 }
 
@@ -751,7 +754,6 @@ export default function App() {
           type: 'fill',
           source: 'parcels-blocks',
           'source-layer': 'parcels_blocks',
-          maxzoom: PARCEL_FADE[1],
           paint: { 'fill-color': 'rgba(0,0,0,0)', 'fill-opacity': 0, 'fill-antialias': true },
           layout: { visibility: 'none' },
         });
