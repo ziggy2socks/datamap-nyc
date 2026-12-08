@@ -6,6 +6,7 @@ import { basemapStyle } from './basemap';
 import type { ParcelProperties, SchoolZoneProperties, Layer, LayerInfo, Overlay } from './types';
 import { LAYER_GROUPS, LAYERS, LAND_USE_COLORS, LAND_USE_LABELS } from './layers';
 import { FIELD_GRAYS, RAMP_ACCENT, rampGray, rampT, STOPS } from './ramp';
+import nycBoundary from './nyc_boundary.json';
 import { OverlayPanel } from './OverlayPanel';
 import { initOverlays, computeComposite, getLayerBreakdown } from './overlays';
 import { loadMetrics, loadAccess, commuteTimes, commuteScore, walkMinutes, METRIC_FIELDS, type Metrics } from './metrics';
@@ -176,6 +177,11 @@ const BASE_STYLE = basemapStyle('light');
 const BASEMAP_LAYER_IDS = new Set(BASE_STYLE.layers.map(l => l.id));
 const PAPER = '#ffffff';
 
+// Five-borough outline (land + ~300 m margin), from the block tiles. In paper
+// mode, labels outside it (NJ, Long Island, Westchester) are hidden: with no
+// land drawn they'd float in empty white.
+const NYC_WITHIN = ['within', nycBoundary] as unknown as maplibregl.FilterSpecification;
+
 function buildMapStyle(): maplibregl.StyleSpecification {
   return BASE_STYLE;
 }
@@ -192,7 +198,11 @@ function applyPaper(map: maplibregl.Map, on: boolean) {
     if (l.type === 'background') {
       const orig = (l.paint as Record<string, unknown> | undefined)?.['background-color'] ?? '#f2efe9';
       map.setPaintProperty(l.id, 'background-color', on ? PAPER : orig);
-    } else if (l.type !== 'symbol') {
+    } else if (l.type === 'symbol') {
+      const orig = (l as { filter?: maplibregl.FilterSpecification }).filter;
+      const nycOnly = (orig ? ['all', orig, NYC_WITHIN] : NYC_WITHIN) as maplibregl.FilterSpecification;
+      map.setFilter(l.id, on ? nycOnly : (orig ?? null));
+    } else {
       const origVis = (l.layout as Record<string, unknown> | undefined)?.visibility ?? 'visible';
       map.setLayoutProperty(l.id, 'visibility', on ? 'none' : origVis);
     }
