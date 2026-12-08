@@ -1321,3 +1321,12 @@ body {
 }
 .overlay-item-desc { padding: 0 12px 6px 24px; font-size: 9.5px; line-height: 1.45; color: var(--text-secondary); font-style: italic; }
 
+
+.sidebar-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.paper-toggle {
+  background: none; border: 1px solid var(--border); padding: 3px 7px;
+  font-family: var(--font-ui); font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-secondary); cursor: pointer;
+}
+.paper-toggle.on { background: var(--text); color: var(--panel-bg); border-color: var(--text); }
+

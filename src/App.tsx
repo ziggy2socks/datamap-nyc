@@ -167,8 +167,31 @@ function buildLandUseExpression() {
   return cases;
 }
 
+const BASE_STYLE = basemapStyle('light');
+const BASEMAP_LAYER_IDS = new Set(BASE_STYLE.layers.map(l => l.id));
+const PAPER = '#ffffff';
+
 function buildMapStyle(): maplibregl.StyleSpecification {
-  return basemapStyle('light');
+  return BASE_STYLE;
+}
+
+/**
+ * "Paper" mode: the basemap geometry (land, water, roads, buildings, parks)
+ * is switched off and the page is plain white, so the city is drawn only by
+ * its parcels — the gaps read as streets and water. Place, street and water
+ * labels stay on.
+ */
+function applyPaper(map: maplibregl.Map, on: boolean) {
+  for (const l of BASE_STYLE.layers) {
+    if (!map.getLayer(l.id)) continue;
+    if (l.type === 'background') {
+      const orig = (l.paint as Record<string, unknown> | undefined)?.['background-color'] ?? '#f2efe9';
+      map.setPaintProperty(l.id, 'background-color', on ? PAPER : orig);
+    } else if (l.type !== 'symbol') {
+      const origVis = (l.layout as Record<string, unknown> | undefined)?.visibility ?? 'visible';
+      map.setLayoutProperty(l.id, 'visibility', on ? 'none' : origVis);
+    }
+  }
 }
 
 // ── Layer methodology panels ──────────────────────────────────
@@ -568,6 +591,8 @@ export default function App() {
   const [layers, setLayers] = useState<Layer[]>(LAYERS);
   const [expandedInfo, setExpandedInfo] = useState<string | null>(null);
   const [selectedParcel, setSelectedParcel] = useState<ParcelProperties | null>(null);
+  // Basemap off ("paper"): parcels on white, labels only. ?paper in the URL turns it on.
+  const [paper, setPaper] = useState(() => new URLSearchParams(window.location.search).has('paper'));
   // Mobile: layer sidebar is a slide-out drawer, collapsed by default
   const [navOpen, setNavOpen] = useState(false);
   const [selectedSchoolZone, setSelectedSchoolZone] = useState<SchoolZoneProperties | null>(null);
@@ -835,6 +860,12 @@ export default function App() {
           map.getCanvas().style.cursor = '';
         });
       });
+
+      // Basemap labels (places, streets, water names) sit ABOVE the data so
+      // they stay legible over dark parcels; their white halos carry them.
+      map.getStyle().layers
+        .filter(l => l.type === 'symbol' && BASEMAP_LAYER_IDS.has(l.id))
+        .forEach(l => map.moveLayer(l.id));
 
       setMapLoaded(true);
     });
@@ -1149,6 +1180,16 @@ export default function App() {
     return () => { map.off('sourcedata', onData); map.off('idle', schedule); if (timer) clearTimeout(timer); };
   }, [metricsVersion, mapLoaded]);
 
+  // Basemap on/off
+  useEffect(() => {
+    const map = mapInstance.current;
+    if (!mapLoaded || !map) return;
+    applyPaper(map, paper);
+    const u = new URL(window.location.href);
+    if (paper) u.searchParams.set('paper', ''); else u.searchParams.delete('paper');
+    window.history.replaceState(null, '', u.toString().replace('paper=', 'paper').replace('paper&', 'paper&'));
+  }, [paper, mapLoaded]);
+
   // Destination marker
   useEffect(() => {
     const map = mapInstance.current;
@@ -1393,7 +1434,13 @@ export default function App() {
           ))}
         </div>
 
-        <div className="sidebar-footer">datamap.nyc · NYC Open Data</div>
+        <div className="sidebar-footer">
+          <span>datamap.nyc · NYC Open Data</span>
+          <button className={`paper-toggle${paper ? ' on' : ''}`} onClick={() => setPaper(p => !p)}
+            title="Hide the basemap: parcels on white, labels only">
+            {paper ? 'Basemap off' : 'Basemap on'}
+          </button>
+        </div>
       </div>
 
       {/* Map */}
