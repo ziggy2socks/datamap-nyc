@@ -1230,6 +1230,46 @@ export default function App() {
   // Active layers — ordered by LAYERS array (top-level order)
   const activeLayers = layers.filter(l => l.enabled);
 
+  // Commute destination picker: shared by the Commute Time layer and any
+  // overlay that uses commute time.
+  const commuteControls = (
+      <div className="commute-controls">
+        {commuteDest ? (
+          <div className="commute-dest">
+            <span className="commute-dest-label" title={commuteDest.label}>
+              To: {commuteDest.label}{commuteBusy ? ' · computing…' : ''}
+            </span>
+            <button className="commute-dest-clear" onClick={() => setCommuteDest(null)} aria-label="Clear destination">✕</button>
+          </div>
+        ) : (
+          <div className="commute-hint">Set a destination to score every parcel by typical subway + walking time.</div>
+        )}
+        <div className="commute-search">
+          <input
+            className="search-input"
+            placeholder="Destination address…"
+            value={destQuery}
+            onChange={e => setDestQuery(e.target.value)}
+          />
+          {destResults.length > 0 && (
+            <div className="search-results">
+              {destResults.map((r, i) => (
+                <div key={i} className="search-result" onClick={() => {
+                  const label = r.properties?.label ?? r.properties?.name ?? 'Destination';
+                  setCommuteDest({ lngLat: r.geometry.coordinates, label });
+                  setDestQuery(''); setDestResults([]);
+                }}>{r.properties?.label ?? r.properties?.name ?? 'Unknown'}</div>
+              ))}
+            </div>
+          )}
+        </div>
+        <button
+          className={`commute-pick${pickingDest ? ' active' : ''}`}
+          onClick={() => { setPickingDest(p => !p); setNavOpen(false); }}
+        >{pickingDest ? 'Tap the map to set…' : '⌖ Pick on map'}</button>
+      </div>
+  );
+
   return (
     <div className="app">
       {/* Mobile: drawer toggle + backdrop (hidden on desktop via CSS) */}
@@ -1289,6 +1329,7 @@ export default function App() {
             overlays={overlays}
             activeOverlayId={activeOverlay?.id ?? null}
             onOverlaysChange={setOverlays}
+            commuteControls={commuteControls}
             onApply={(overlay) => {
               setActiveOverlay(overlay);
               // Turning on an overlay — disable all raw layers so the map is clean
@@ -1341,43 +1382,7 @@ export default function App() {
                     {layer.enabled && (
                       <div className="layer-controls">
                         {/* Commute destination */}
-                        {layer.id === 'commute' && (
-                          <div className="commute-controls">
-                            {commuteDest ? (
-                              <div className="commute-dest">
-                                <span className="commute-dest-label" title={commuteDest.label}>
-                                  To: {commuteDest.label}{commuteBusy ? ' · computing…' : ''}
-                                </span>
-                                <button className="commute-dest-clear" onClick={() => setCommuteDest(null)} aria-label="Clear destination">✕</button>
-                              </div>
-                            ) : (
-                              <div className="commute-hint">Set a destination to score every parcel by typical subway + walking time.</div>
-                            )}
-                            <div className="commute-search">
-                              <input
-                                className="search-input"
-                                placeholder="Destination address…"
-                                value={destQuery}
-                                onChange={e => setDestQuery(e.target.value)}
-                              />
-                              {destResults.length > 0 && (
-                                <div className="search-results">
-                                  {destResults.map((r, i) => (
-                                    <div key={i} className="search-result" onClick={() => {
-                                      const label = r.properties?.label ?? r.properties?.name ?? 'Destination';
-                                      setCommuteDest({ lngLat: r.geometry.coordinates, label });
-                                      setDestQuery(''); setDestResults([]);
-                                    }}>{r.properties?.label ?? r.properties?.name ?? 'Unknown'}</div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                            <button
-                              className={`commute-pick${pickingDest ? ' active' : ''}`}
-                              onClick={() => { setPickingDest(p => !p); setNavOpen(false); }}
-                            >{pickingDest ? 'Tap the map to set…' : '⌖ Pick on map'}</button>
-                          </div>
-                        )}
+                        {layer.id === 'commute' && commuteControls}
 
                         {/* School zone sub-toggle */}
                         {layer.id === 'school_zones' && (

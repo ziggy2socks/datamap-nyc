@@ -6,7 +6,7 @@
  *  - Overlay builder (inline, replaces list when editing)
  */
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Overlay, OverlayLayer, OverlayLayerId } from './types';
 import { OVERLAY_FIELDS } from './types';
 import { createOverlay, updateOverlay, deleteOverlay } from './overlays';
@@ -17,6 +17,8 @@ interface OverlayPanelProps {
   activeOverlayId: string | null;
   onOverlaysChange: (overlays: Overlay[]) => void;
   onApply: (overlay: Overlay | null) => void;
+  /** Destination picker, shown under overlays that use commute time. */
+  commuteControls?: ReactNode;
 }
 
 // ── Overlay Builder ──────────────────────────────────────────
@@ -260,7 +262,7 @@ function OverlayItem({ overlay, isActive, onApply, onEdit, onDelete }: OverlayIt
 
 // ── Main panel ────────────────────────────────────────────────
 
-export function OverlayPanel({ overlays, activeOverlayId, onOverlaysChange, onApply }: OverlayPanelProps) {
+export function OverlayPanel({ overlays, activeOverlayId, onOverlaysChange, onApply, commuteControls }: OverlayPanelProps) {
   const [editing, setEditing] = useState<Overlay | null | 'new'>(null);
 
   const handleSave = (overlay: Overlay) => {
@@ -309,14 +311,19 @@ export function OverlayPanel({ overlays, activeOverlayId, onOverlaysChange, onAp
           <div className="overlay-empty">No overlays yet. Create your first below.</div>
         ) : (
           overlays.map(o => (
-            <OverlayItem
-              key={o.id}
-              overlay={o}
-              isActive={activeOverlayId === o.id}
-              onApply={() => handleApply(o)}
-              onEdit={() => setEditing(o)}
-              onDelete={() => handleDelete(o.id)}
-            />
+            <div key={o.id}>
+              <OverlayItem
+                overlay={o}
+                isActive={activeOverlayId === o.id}
+                onApply={() => handleApply(o)}
+                onEdit={() => setEditing(o)}
+                onDelete={() => handleDelete(o.id)}
+              />
+              {/* Overlays that use commute time need a destination */}
+              {o.layers.some(l => l.id === 'commute_score' && l.weight > 0) && (activeOverlayId === o.id) && commuteControls && (
+                <div className="overlay-commute">{commuteControls}</div>
+              )}
+            </div>
           ))
         )}
       </div>
