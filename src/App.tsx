@@ -17,7 +17,7 @@ type GeoResult = { properties?: { label?: string; name?: string }; geometry: { c
 // Parcel footprint PMTiles on R2. VITE_PMTILES_URL (Vercel env) points at the
 // original point tileset; the polygon file sits beside it in the same bucket.
 const POLYGON_PMTILES_URL = import.meta.env.VITE_PMTILES_URL
-  ? import.meta.env.VITE_PMTILES_URL.replace('parcels.pmtiles', 'parcels_polygon.pmtiles')
+  ? import.meta.env.VITE_PMTILES_URL.replace('parcels.pmtiles', 'parcels_polygon_v2.pmtiles')
   : '/data/parcels_polygon.pmtiles';
 
 // ── Parcel layer registry ─────────────────────────────────────
@@ -52,7 +52,9 @@ function fieldExpr(field: string, tier: 'block' | 'poly'): unknown {
 // Parcel tiles thin out below z14 (too many tiny shapes per tile), so blocks
 // carry the city scale and the two crossfade over PARCEL_FADE. Every zoom
 // shows complete data; nothing pops in or out.
-const PARCEL_FADE: [number, number] = [13.5, 14.25];
+// Parcel tiles (parcels_polygon_v2) exist from z14 and hold every lot
+// (no thinning); blocks stay underneath until they load.
+const PARCEL_FADE: [number, number] = [14, 14.6];
 const MIN_ZOOM = 9;
 
 // Must match the breakpoint in App.css
