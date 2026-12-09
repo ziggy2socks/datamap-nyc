@@ -606,8 +606,9 @@ export default function App() {
   const [layers, setLayers] = useState<Layer[]>(LAYERS);
   const [expandedInfo, setExpandedInfo] = useState<string | null>(null);
   const [selectedParcel, setSelectedParcel] = useState<ParcelProperties | null>(null);
-  // Basemap off ("paper"): parcels on white, labels only. ?paper in the URL turns it on.
-  const [paper, setPaper] = useState(() => new URLSearchParams(window.location.search).has('paper'));
+  // Basemap off ("paper") is the default: parcels on white, labels only.
+  // ?basemap in the URL starts with the basemap on.
+  const [paper, setPaper] = useState(() => !new URLSearchParams(window.location.search).has('basemap'));
   // Mobile: layer sidebar is a slide-out drawer, collapsed by default
   const [navOpen, setNavOpen] = useState(false);
   const [selectedSchoolZone, setSelectedSchoolZone] = useState<SchoolZoneProperties | null>(null);
@@ -1217,8 +1218,9 @@ export default function App() {
     if (!mapLoaded || !map) return;
     applyPaper(map, paper);
     const u = new URL(window.location.href);
-    if (paper) u.searchParams.set('paper', ''); else u.searchParams.delete('paper');
-    window.history.replaceState(null, '', u.toString().replace('paper=', 'paper').replace('paper&', 'paper&'));
+    u.searchParams.delete('paper');
+    if (paper) u.searchParams.delete('basemap'); else u.searchParams.set('basemap', '');
+    window.history.replaceState(null, '', u.toString().replace('basemap=', 'basemap'));
   }, [paper, mapLoaded]);
 
   // Destination marker
