@@ -25,6 +25,7 @@ const POLYGON_PMTILES_URL = import.meta.env.VITE_PMTILES_URL
 // Sidebar layer id → MapLibre layer id (a dot layer plus a "-poly" fill twin).
 const PARCEL_DATA_LAYERS = [
   { layerId: 'park_score',  mapId: 'parcels-park-score'  },
+  { layerId: 'park_score_arbor', mapId: 'parcels-park-arbor' },
   { layerId: 'flood_100yr', mapId: 'parcels-flood-100yr' },
   { layerId: 'flood_storm', mapId: 'parcels-flood-storm' },
   { layerId: 'numfloors',   mapId: 'parcels-height'      },
@@ -430,7 +431,8 @@ function LandUseDetail({ parcel, layer }: { parcel: ParcelProperties; layer: Lay
 
 function LayerDetail({ layer, parcel }: LayerDetailProps) {
   switch (layer.id) {
-    case 'park_score':  return <ParkScoreDetail parcel={parcel} layer={layer} />;
+    case 'park_score':
+    case 'park_score_arbor': return <ParkScoreDetail parcel={parcel} layer={layer} />;
     case 'numfloors':   return <HeightDetail parcel={parcel} layer={layer} />;
     case 'density':     return <DensityDetail parcel={parcel} layer={layer} />;
     case 'yearbuilt':   return <YearBuiltDetail parcel={parcel} layer={layer} />;
@@ -1001,6 +1003,9 @@ export default function App() {
 
     const colorMap: Record<string, unknown> = {
       park_score:   PARK_SCORE_COLOR,
+      // arborregions ramp: cream (238,226,196) → gold (201,162,39) → forest (36,82,48)
+      park_score_arbor: ['case', ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',
+        ['interpolate', ['linear'], ['get', 'park_score'], 0, 'rgb(238,226,196)', 50, 'rgb(201,162,39)', 100, 'rgb(36,82,48)']],
       flood_100yr:  FLOOD_100YR_COLOR,
       flood_storm:  FLOOD_STORM_COLOR,
       numfloors:    HEIGHT_COLOR,
