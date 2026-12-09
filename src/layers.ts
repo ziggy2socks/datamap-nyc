@@ -59,20 +59,20 @@ export const LAYER_GROUPS: LayerGroup[] = [
         opacity: 0.75,
       },
       {
-        // TEST: park access in the arborregions colour ramp (cream → gold → forest)
+        // TEST: park access in the arborregions similarity ramp (teal = top ~20%)
         id: 'park_score_arbor',
         label: 'Park Access (Arbor ramp, test)',
         description: 'Same data as Park Access, drawn in the arborregions colour ramp for comparison.',
         info: {
-          what: 'Test layer: identical to Park Access, coloured with the arborregions ramp (cream → gold → forest green) instead of greyscale.',
-          how: 'Same gravity-model percentile as Park Access. Low access is pale cream, middle is gold, high is deep green.',
+          what: 'Test layer: identical to Park Access, coloured with the arborregions similarity ramp instead of greyscale.',
+          how: 'Same gravity-model percentile as Park Access. Low access is pale cream, rising through gold, orange, red and plum; the top ~20% of parcels (score 80+) jump to teal.',
           source: 'NYC Parks Dept. Open Space GIS (2024); NYC MapPLUTO.',
           caveats: 'Temporary comparison layer.',
         },
         property: 'park_score',
         type: 'continuous',
-        colorScale: ['rgb(238,226,196)', 'rgb(220,194,118)', 'rgb(201,162,39)', 'rgb(119,122,44)', 'rgb(36,82,48)'],
-        accentColor: 'rgb(36,82,48)',
+        colorScale: ['#f6f0de', '#f4d696', '#eea04a', '#d6562e', '#b0283c', '#762c78', '#34608c', '#1e8c88', '#0c6e68'],
+        accentColor: '#1e8c88',
         legendMin: 'Less access',
         legendMax: 'More access',
         enabled: false,

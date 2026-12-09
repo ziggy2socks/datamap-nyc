@@ -1003,9 +1003,9 @@ export default function App() {
 
     const colorMap: Record<string, unknown> = {
       park_score:   PARK_SCORE_COLOR,
-      // arborregions ramp: cream (238,226,196) → gold (201,162,39) → forest (36,82,48)
+      // arborregions similarity ramp: cream → gold → orange → red → plum → blue, teal at the very top
       park_score_arbor: ['case', ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',
-        ['interpolate', ['linear'], ['get', 'park_score'], 0, 'rgb(238,226,196)', 50, 'rgb(201,162,39)', 100, 'rgb(36,82,48)']],
+        ['interpolate', ['linear'], ['get', 'park_score'], 0, '#f6f0de', 20, '#f4d696', 35, '#eea04a', 50, '#d6562e', 62, '#b0283c', 72, '#762c78', 80, '#34608c', 81, '#1e8c88', 100, '#0c6e68']],
       flood_100yr:  FLOOD_100YR_COLOR,
       flood_storm:  FLOOD_STORM_COLOR,
       numfloors:    HEIGHT_COLOR,
