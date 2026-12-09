@@ -1005,7 +1005,7 @@ export default function App() {
       park_score:   PARK_SCORE_COLOR,
       // arborregions similarity ramp: cream → gold → orange → red → plum → blue, teal at the very top
       park_score_arbor: ['case', ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',
-        ['interpolate', ['linear'], ['get', 'park_score'], 0, '#f6f0de', 20, '#f4d696', 35, '#eea04a', 50, '#d6562e', 62, '#b0283c', 72, '#762c78', 80, '#34608c', 81, '#1e8c88', 100, '#0c6e68']],
+        ['interpolate', ['linear'], ['get', 'park_score'], 0, '#f6f0de', 21, '#f4d696', 37, '#eea04a', 52, '#d6562e', 65, '#b0283c', 76, '#762c78', 84, '#34608c', 85, '#1e8c88', 100, '#0c6e68']],
       flood_100yr:  FLOOD_100YR_COLOR,
       flood_storm:  FLOOD_STORM_COLOR,
       numfloors:    HEIGHT_COLOR,
