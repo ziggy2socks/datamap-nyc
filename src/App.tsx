@@ -758,6 +758,23 @@ export default function App() {
       });
 
       // ── Parcel data layers ─────────────────────────────────
+      // Base "city" layer: every block/parcel in a quiet light grey, always on,
+      // underneath the data layers. With nothing selected the city is still
+      // legible; selecting a layer paints scores over it.
+      map.addLayer({
+        id: 'parcels-base-block', type: 'fill', source: 'parcels-blocks', 'source-layer': 'parcels_blocks',
+        paint: { 'fill-color': '#e4e2de', 'fill-opacity': 1 },
+      });
+      map.addLayer({
+        id: 'parcels-base-poly', type: 'fill', source: 'parcels-polygon', 'source-layer': 'parcels_polygon',
+        minzoom: PARCEL_FADE[0],
+        paint: {
+          'fill-color': '#e4e2de',
+          'fill-outline-color': '#ffffff',
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'], PARCEL_FADE[0], 0, PARCEL_FADE[1], 1],
+        },
+      });
+
       // Each data layer is drawn at both scales from the same color
       // expression; the sync effect crossfades them over PARCEL_FADE.
       const addParcelLayer = (id: string) => {
