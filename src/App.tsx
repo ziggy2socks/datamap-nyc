@@ -26,6 +26,8 @@ const POLYGON_PMTILES_URL = import.meta.env.VITE_PMTILES_URL
 const PARCEL_DATA_LAYERS = [
   { layerId: 'park_score',  mapId: 'parcels-park-score'  },
   { layerId: 'park_score_arbor', mapId: 'parcels-park-arbor' },
+  // School zone quality painted onto each parcel (el_ela_pct); zone outlines stay on top
+  { layerId: 'school_zones', mapId: 'parcels-school' },
   { layerId: 'flood_100yr', mapId: 'parcels-flood-100yr' },
   { layerId: 'flood_storm', mapId: 'parcels-flood-storm' },
   { layerId: 'numfloors',   mapId: 'parcels-height'      },
@@ -614,7 +616,6 @@ export default function App() {
   // Mobile: layer sidebar is a slide-out drawer, collapsed by default
   const [navOpen, setNavOpen] = useState(false);
   const [selectedSchoolZone, setSelectedSchoolZone] = useState<SchoolZoneProperties | null>(null);
-  const [activeZoneType, setActiveZoneType] = useState<ZoneType>('elementary');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<unknown[]>([]);
   const [mapLoaded, setMapLoaded] = useState(false);
@@ -895,6 +896,9 @@ export default function App() {
         });
       });
 
+      // Zone outlines sit above the parcel fills
+      ['elementary', 'middle', 'high'].forEach(zt => map.moveLayer(`school-zones-${zt}-outline`));
+
       // Basemap labels (places, streets, water names) sit ABOVE the data so
       // they stay legible over dark parcels; their white halos carry them.
       map.getStyle().layers
@@ -969,18 +973,20 @@ export default function App() {
     const enabled = schoolLayer?.enabled ?? false;
     const opacity = schoolLayer?.opacity ?? 0.65;
 
+    // Elementary only: parcels carry the colour; the zone polygons are kept
+    // as outlines (and an invisible hit area for the school detail panel).
     const ZONE_TYPES: ZoneType[] = ['elementary', 'middle', 'high'];
     ZONE_TYPES.forEach(zt => {
-      const visible = enabled && zt === activeZoneType;
+      const visible = enabled && zt === 'elementary';
       const vis = visible ? 'visible' : 'none';
       map.setLayoutProperty(`school-zones-${zt}-fill`,   'visibility', vis);
       map.setLayoutProperty(`school-zones-${zt}-nodata`, 'visibility', vis);
       map.setLayoutProperty(`school-zones-${zt}-outline`,'visibility', vis);
-      map.setPaintProperty(`school-zones-${zt}-fill`,    'fill-opacity', visible ? opacity * 0.8 : 0);
-      map.setPaintProperty(`school-zones-${zt}-nodata`,  'fill-opacity', visible ? opacity * 0.6 : 0);
-      map.setPaintProperty(`school-zones-${zt}-outline`, 'line-opacity', visible ? 0.5 : 0);
+      map.setPaintProperty(`school-zones-${zt}-fill`,    'fill-opacity', 0);
+      map.setPaintProperty(`school-zones-${zt}-nodata`,  'fill-opacity', 0);
+      map.setPaintProperty(`school-zones-${zt}-outline`, 'line-opacity', visible ? Math.min(0.7, opacity) : 0);
     });
-  }, [layers, mapLoaded, activeZoneType]);
+  }, [layers, mapLoaded]);
 
   // Sync layer visibility/opacity
   useEffect(() => {
@@ -993,6 +999,7 @@ export default function App() {
     };
     const colorFor = (id: string, tier: 'block' | 'poly'): unknown => {
       switch (id) {
+        case 'school_zones': return ['case', ['<', ['coalesce', ['get', 'el_ela_pct'], -1], 0], 'rgba(0,0,0,0)', grayRamp(['get', 'el_ela_pct'], STOPS.park_score)];
         case 'canopy_pct':  return metricColor('canopy_pct', STOPS.canopy, tier);
         case 'transit_pct': return metricColor('transit_pct', STOPS.park_score, tier);
         case 'walk_pct':    return metricColor('walk_pct', STOPS.park_score, tier);
@@ -1418,23 +1425,6 @@ export default function App() {
                         {/* Commute destination */}
                         {layer.id === 'commute' && commuteControls}
 
-                        {/* School zone sub-toggle */}
-                        {layer.id === 'school_zones' && (
-                          <div className="zone-type-pills">
-                            {(['elementary', 'middle', 'high'] as ZoneType[]).map(zt => (
-                              <button
-                                key={zt}
-                                className={`zone-pill${activeZoneType === zt ? ' active' : ''}`}
-                                onClick={() => setActiveZoneType(zt)}
-                              >
-                                {zt === 'elementary' ? 'ES' : zt === 'middle' ? 'MS' : 'HS'}
-                              </button>
-                            ))}
-                            <span className="zone-pill-label">
-                              {activeZoneType === 'elementary' ? 'Elementary' : activeZoneType === 'middle' ? 'Middle' : 'High School'}
-                            </span>
-                          </div>
-                        )}
 
                         <div className="layer-opacity-row">
                           <span className="layer-opacity-label">Opacity</span>

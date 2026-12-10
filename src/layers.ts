@@ -288,13 +288,13 @@ export const LAYER_GROUPS: LayerGroup[] = [
     layers: [
       {
         id: 'school_zones',
-        label: 'School Zones',
-        description: 'NYC DOE attendance zones colored by ELA proficiency (1.0–4.0 scale). Elementary default. HS zones cover only ~80 geographically zoned schools.',
+        label: 'Public Elementary School Zone',
+        description: 'Each parcel shaded by the ELA proficiency of its zoned public elementary school; zone boundaries outlined.',
         info: {
-          what: 'The public school attendance zone your address falls within — and how that school performs on state ELA (English Language Arts) assessments.',
+          what: 'The public elementary school a parcel is zoned for, and how that school performs on state ELA (English Language Arts) assessments. Every parcel takes its zoned school\'s score, so the map reads lot by lot; thin lines mark the zone boundaries.',
           how: 'Each zone polygon represents the catchment area for a single NYC public school. Color reflects that school\'s average ELA proficiency score on a 1.0–4.0 scale from the NYC DOE School Quality Report: 1.0 = well below grade level, 2.0 = approaching, 3.0 = at grade level, 4.0 = above grade level. City average is ~2.9. Score is percentile-ranked against all NYC schools.',
           source: 'School zone polygons: NYC Open Data, NYC Dept. of Education, 2024–25 school year (datasets cmjf-yawu, t26j-jbq7, ruu9-egea). Quality scores: NYC DOE School Quality Reports 2024, NYC Open Data dataset dnpx-dfnc.',
-          caveats: 'NYC high schools operate primarily as a choice system — most students apply to schools citywide regardless of zone, so high school zones are largely symbolic. Only ~32 of 80 high school zones have quality data. Scores reflect 2022–23 school year performance (most recent available as of 2024). ELA scores compare students to peer groups, not absolute benchmarks. Scores do not capture after-school programming, art, sports, or community.',
+          caveats: 'Elementary only: most NYC middle and high schools are admitted by choice or screen rather than address, so zones there are partial or symbolic. Parcels with no zoned school or no score are left grey. Scores reflect 2022–23 school year performance (most recent available as of 2024). ELA scores compare students to peer groups, not absolute benchmarks. Scores do not capture after-school programming, art, sports, or community.',
         },
         property: 'park_score' as keyof import('./types').ParcelProperties, // placeholder; school_zones layer uses its own GeoJSON source
         type: 'continuous',
