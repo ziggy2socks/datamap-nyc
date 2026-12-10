@@ -1,5 +1,6 @@
 /**
- * useAmbientSound — auto-starts ambient audio on first user interaction.
+ * useAmbientSound — starts ambient audio (muted by default) on first user interaction.
+ * The user opts in to sound via the mute button.
  * Returns { muted, toggleMute, started } so the UI can render a mute button.
  */
 import { useState, useRef, useEffect, useCallback } from 'react';
@@ -7,14 +8,14 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 export function useAmbientSound(src: string, volume = 0.04) {
   const audioRef  = useRef<HTMLAudioElement | null>(null);
   const [started, setStarted] = useState(false);
-  const [muted,   setMuted]   = useState(false);
+  const [muted,   setMuted]   = useState(true);
 
   // Create audio element once
   useEffect(() => {
     const audio  = new Audio(src);
     audio.loop   = true;
     audio.volume = 0;
-    audio.muted  = false;
+    audio.muted  = true;
     audioRef.current = audio;
     return () => { audio.pause(); audio.src = ''; };
   }, [src]);  // intentionally omit volume — we manage it manually below
