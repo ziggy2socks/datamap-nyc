@@ -97,7 +97,7 @@ export async function fetchCrashes(
   // Borough filter
   if (boroughs && boroughs.size > 0 && boroughs.size < ALL_BOROUGHS.length) {
     const boros = [...boroughs].map(b => `'${b}'`).join(',');
-    clauses.push(`borough IN(${boros})`);
+    clauses.push(`upper(borough) IN(${boros})`);
   }
 
   const where = clauses.join(' AND ');
