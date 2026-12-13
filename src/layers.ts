@@ -16,19 +16,20 @@ export const LAND_USE_LABELS: Record<string, string> = {
 };
 
 export const LAND_USE_COLORS: Record<string, string> = {
-  // Monochrome, ordered by built intensity: light = low-intensity uses,
-  // dark = commercial / industrial / institutional.
-  '10': '#D9D9D9',
-  '11': '#F2F2F2',
-  '01': '#E6E6E6',
-  '02': '#CCCCCC',
-  '03': '#A3A3A3',
-  '04': '#7A7A7A',
-  '05': '#4D4D4D',
-  '06': '#1A1A1A',
-  '07': '#666666',
-  '08': '#333333',
-  '09': '#B8B8B8',
+  // Standard NYC land-use palette (NYC Dept. of City Planning / ZoLa, PLUTO
+  // LandUse codes): yellows→browns residential, red commercial, purple
+  // industrial, blue institutional, green open space, greys parking/vacant.
+  '01': '#FEFFA8', // One & Two Family — pale yellow
+  '02': '#FCB842', // Multi-Family Walkup — yellow-orange
+  '03': '#B16E00', // Multi-Family Elevator — brown
+  '04': '#FF8341', // Mixed Residential & Commercial — orange
+  '05': '#FC2929', // Commercial & Office — red
+  '06': '#E362FB', // Industrial & Manufacturing — purple
+  '07': '#E0BEEB', // Transportation & Utility — lavender
+  '08': '#44A3D5', // Public Facilities & Institutions — blue
+  '09': '#78D271', // Open Space & Recreation — green
+  '10': '#BAB8B6', // Parking — light grey
+  '11': '#555555', // Vacant Land — dark grey
 };
 
 // ── Layer definitions ────────────────────────────────────────
