@@ -1,0 +1,1 @@
+const fs=require('fs');const [file,pf]=process.argv.slice(2);let s=fs.readFileSync(file,'utf8');for(const [a,b] of JSON.parse(fs.readFileSync(pf,'utf8'))){const n=s.split(a).length-1;if(n!==1){console.error('match count',n,'for',a.slice(0,70));process.exit(1)}s=s.replace(a,()=>b)}fs.writeFileSync(file,s);console.log('ok')

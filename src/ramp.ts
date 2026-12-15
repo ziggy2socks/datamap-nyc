@@ -58,3 +58,31 @@ export const FIELD_GRAYS: Record<string, string> = {
   walk_pct:    rampGray(0.45),
   commute:     rampGray(0.3),
 };
+
+// ── Arbor ramp (from arborregions' similarity scale) ─────────────────────
+// For "goodness" scores on a 0–100 percentile scale: cream → gold → orange →
+// red → plum → blue, then a hard switch to teal from 85 so genuinely top
+// parcels stand apart. Neutral facts (height, year, density) stay greyscale.
+export const ARBOR_TEAL_FROM = 85;
+export const ARBOR_STOPS: Array<[number, string]> = [
+  [0, '#f6f0de'], [21, '#f4d696'], [37, '#eea04a'], [52, '#d6562e'], [65, '#b0283c'],
+  [76, '#762c78'], [84, '#34608c'], [ARBOR_TEAL_FROM, '#1e8c88'], [100, '#0c6e68'],
+];
+export const ARBOR_LEGEND = ARBOR_STOPS.map(([, c]) => c);
+export const ARBOR_ACCENT = '#1e8c88';
+/** MapLibre expression: 0–100 input → arbor colour. */
+export function arborRamp(input: unknown): unknown[] {
+  return ['interpolate', ['linear'], input, ...ARBOR_STOPS.flat()];
+}
+/** Same in JS for detail panels. */
+export function arborColor(v: number): string {
+  const s = ARBOR_STOPS; if (v <= s[0][0]) return s[0][1];
+  for (let i = 0; i < s.length - 1; i++) {
+    const [a, ca] = s[i], [b, cb] = s[i + 1];
+    if (v <= b) {
+      const t = (v - a) / (b - a), h = (c: string, k: number) => parseInt(c.slice(1 + 2 * k, 3 + 2 * k), 16);
+      return 'rgb(' + [0, 1, 2].map(k => Math.round(h(ca, k) + (h(cb, k) - h(ca, k)) * t)).join(',') + ')';
+    }
+  }
+  return s[s.length - 1][1];
+}

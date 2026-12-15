@@ -5,7 +5,8 @@
  * Files are gzip'd on disk and decompressed in the browser, so they are
  * small on the wire regardless of how the host serves .gz.
  */
-export const METRIC_FIELDS = ['canopy_pct', 'canopy_rank', 'transit_pct', 'walk_pct'] as const;
+export const METRIC_FIELDS = ['canopy_pct', 'canopy_rank', 'transit_pct', 'walk_pct', 'park_score'] as const;
+const NF = METRIC_FIELDS.length;
 export type MetricField = typeof METRIC_FIELDS[number];
 
 const BASE = '/data/metrics';
@@ -25,7 +26,7 @@ async function fetchGz(url: string): Promise<ArrayBuffer> {
 export interface Metrics {
   count: number;
   index: Float64Array;       // sorted BBLs
-  layers: Uint8Array;        // count * 4
+  layers: Uint8Array;        // count * NF
   /** Row for a BBL, or -1. */
   row(bbl: number | string): number;
   /** Value 0–100 or null. */
@@ -51,7 +52,7 @@ export function loadMetrics(): Promise<Metrics> {
     };
     const value = (r: number, f: MetricField) => {
       if (r < 0) return null;
-      const v = layers[r * 4 + METRIC_FIELDS.indexOf(f)];
+      const v = layers[r * NF + METRIC_FIELDS.indexOf(f)];
       return v === NONE8 ? null : v;
     };
     return { count, index, layers, row, value };

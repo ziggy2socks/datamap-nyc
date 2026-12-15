@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { basemapStyle } from './basemap';
 import type { ParcelProperties, SchoolZoneProperties, Layer, LayerInfo, Overlay } from './types';
 import { LAYER_GROUPS, LAYERS, LAND_USE_COLORS, LAND_USE_LABELS } from './layers';
-import { FIELD_GRAYS, RAMP_ACCENT, rampGray, rampT, STOPS } from './ramp';
+import { FIELD_GRAYS, RAMP_ACCENT, rampGray, rampT, STOPS, arborRamp, arborColor } from './ramp';
 import nycBoundary from './nyc_boundary.json';
 import { OverlayPanel } from './OverlayPanel';
 import { initOverlays, computeComposite, getLayerBreakdown } from './overlays';
@@ -25,7 +25,6 @@ const POLYGON_PMTILES_URL = import.meta.env.VITE_PMTILES_URL
 // Sidebar layer id → MapLibre layer id (a dot layer plus a "-poly" fill twin).
 const PARCEL_DATA_LAYERS = [
   { layerId: 'park_score',  mapId: 'parcels-park-score'  },
-  { layerId: 'park_score_arbor', mapId: 'parcels-park-arbor' },
   // School zone quality painted onto each parcel (el_ela_pct); zone outlines stay on top
   { layerId: 'school_zones', mapId: 'parcels-school' },
   { layerId: 'flood_100yr', mapId: 'parcels-flood-100yr' },
@@ -110,7 +109,7 @@ function LayerInfoPanel({ info }: { info: LayerInfo }) {
 // ── Color helpers ─────────────────────────────────────────────
 
 function getParkScoreColor(score: number): string {
-  return rampGray(rampT(score, STOPS.park_score));
+  return arborColor(score);
 }
 
 function getHeightColor(floors: number): string {
@@ -141,7 +140,7 @@ function grayRamp(input: unknown, stops: number[], reverse = false): unknown[] {
 const PARK_SCORE_COLOR = [
   'case',
   ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',   // park parcels themselves: excluded
-  grayRamp(['get', 'park_score'], STOPS.park_score),
+  arborRamp(['get', 'park_score']),
 ];
 
 const HEIGHT_COLOR = grayRamp(['get', 'numfloors'], STOPS.numfloors);
@@ -433,8 +432,7 @@ function LandUseDetail({ parcel, layer }: { parcel: ParcelProperties; layer: Lay
 
 function LayerDetail({ layer, parcel }: LayerDetailProps) {
   switch (layer.id) {
-    case 'park_score':
-    case 'park_score_arbor': return <ParkScoreDetail parcel={parcel} layer={layer} />;
+    case 'park_score':  return <ParkScoreDetail parcel={parcel} layer={layer} />;
     case 'numfloors':   return <HeightDetail parcel={parcel} layer={layer} />;
     case 'density':     return <DensityDetail parcel={parcel} layer={layer} />;
     case 'yearbuilt':   return <YearBuiltDetail parcel={parcel} layer={layer} />;
@@ -823,7 +821,11 @@ export default function App() {
           const m = metricsRef.current;
           if (m) {
             const r = m.row(props.bbl);
-            for (const fld of METRIC_FIELDS) props[fld] = m.value(r, fld);
+            for (const fld of METRIC_FIELDS) {
+              const v = m.value(r, fld);
+              // park parcels keep their -1 'excluded' sentinel from the tiles
+              if (v != null || fld !== 'park_score') (props as unknown as Record<string, number | null>)[fld] = v;
+            }
             const st = e.features[0].state as { commute?: number } | undefined;
             const c = st?.commute;
             props.commute = c != null && c >= 0 ? c : null;
@@ -941,7 +943,7 @@ export default function App() {
       'case',
       ['<', ['coalesce', ['get', 'park_score'], 0], 0], 'rgba(0,0,0,0)',
       ['<=', den, 0], 'rgba(0,0,0,0)',
-      grayRamp(['/', num, den], STOPS.composite),
+      arborRamp(['/', num, den]),
     ];
   };
 
@@ -993,17 +995,18 @@ export default function App() {
     if (!mapLoaded || !mapInstance.current) return;
     const map = mapInstance.current;
 
-    const metricColor = (field: string, stops: number[], tier: 'block' | 'poly', reverse = false) => {
+    const arborMetric = (field: string, tier: 'block' | 'poly') => {
       const v = fieldExpr(field, tier);
-      return ['case', ['<', ['coalesce', v, -1], 0], 'rgba(0,0,0,0)', grayRamp(['coalesce', v, 0], stops, reverse)];
+      return ['case', ['<', ['coalesce', v, -1], 0], 'rgba(0,0,0,0)', arborRamp(['coalesce', v, 0])];
     };
     const colorFor = (id: string, tier: 'block' | 'poly'): unknown => {
       switch (id) {
-        case 'school_zones': return ['case', ['<', ['coalesce', ['get', 'el_ela_pct'], -1], 0], 'rgba(0,0,0,0)', grayRamp(['get', 'el_ela_pct'], STOPS.park_score)];
-        case 'canopy_pct':  return metricColor('canopy_pct', STOPS.canopy, tier);
-        case 'transit_pct': return metricColor('transit_pct', STOPS.park_score, tier);
-        case 'walk_pct':    return metricColor('walk_pct', STOPS.park_score, tier);
-        case 'commute':     return metricColor('commute', STOPS.commute, tier, true);
+        case 'school_zones': return ['case', ['<', ['coalesce', ['get', 'el_ela_pct'], -1], 0], 'rgba(0,0,0,0)', arborRamp(['get', 'el_ela_pct'])];
+        case 'park_score':  return arborMetric('park_score', tier);   // v2 scores (metrics / block tiles)
+        case 'canopy_pct':  return arborMetric('canopy_rank', tier);
+        case 'transit_pct': return arborMetric('transit_pct', tier);
+        case 'walk_pct':    return arborMetric('walk_pct', tier);
+        case 'commute':     return arborMetric('commute_score', tier);
         default:            return colorMap[id];
       }
     };
@@ -1011,8 +1014,6 @@ export default function App() {
     const colorMap: Record<string, unknown> = {
       park_score:   PARK_SCORE_COLOR,
       // arborregions similarity ramp: cream → gold → orange → red → plum → blue, teal at the very top
-      park_score_arbor: ['case', ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',
-        ['interpolate', ['linear'], ['get', 'park_score'], 0, '#f6f0de', 21, '#f4d696', 37, '#eea04a', 52, '#d6562e', 65, '#b0283c', 76, '#762c78', 84, '#34608c', 85, '#1e8c88', 100, '#0c6e68']],
       flood_100yr:  FLOOD_100YR_COLOR,
       flood_storm:  FLOOD_STORM_COLOR,
       numfloors:    HEIGHT_COLOR,
@@ -1135,7 +1136,7 @@ export default function App() {
   }, [queryParcelAt]);
 
   // ── Per-parcel metrics & commute ─────────────────────────────
-  const STATE_LAYER_IDS = ['canopy_pct', 'transit_pct', 'walk_pct', 'commute'];
+  const STATE_LAYER_IDS = ['park_score', 'canopy_pct', 'transit_pct', 'walk_pct', 'commute'];
   const needMetrics =
     layers.some(l => l.enabled && STATE_LAYER_IDS.includes(l.id)) ||
     !!activeOverlay?.layers.some(l => l.weight > 0 && STATE_FIELDS.has(l.id)) ||
