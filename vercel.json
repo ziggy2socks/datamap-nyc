@@ -2,6 +2,18 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
+  "redirects": [
+    {
+      "source": "/soil-lab",
+      "destination": "https://reservoir.la/soil-sync",
+      "permanent": false
+    },
+    {
+      "source": "/soil-lab/",
+      "destination": "https://reservoir.la/soil-sync",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/permits/:path*",

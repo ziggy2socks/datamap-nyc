@@ -1,6 +1,6 @@
 name: Refresh live soil temperature
 
-# Builds live.bin for /soil-lab from ECMWF open data and force-pushes it to the
+# Builds live.bin for reservoir.la/soil-sync from ECMWF open data and force-pushes it to the
 # single-commit branch `soil-live`, so master never grows and the site never rebuilds.
 # make_live.py exits with an error, leaving the last good file up, if anything looks wrong.
 on:
