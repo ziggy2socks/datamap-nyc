@@ -1,0 +1,42 @@
+name: Refresh live soil temperature
+
+# Builds live.bin for /soil-lab from ECMWF open data and force-pushes it to the
+# single-commit branch `soil-live`, so master never grows and the site never rebuilds.
+# make_live.py exits with an error, leaving the last good file up, if anything looks wrong.
+on:
+  schedule:
+    # ECMWF runs land about 6.5-7.5 h after 00, 06, 12 and 18 UTC
+    - cron: '52 0,7,12,19 * * *'
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['scripts/soil-live/**', '.github/workflows/soil-live.yml']
+
+concurrency: { group: soil-live, cancel-in-progress: false }
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # push the soil-live branch
+      actions: write    # keep the schedule enabled (GitHub pauses it after 60 quiet days)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -q -r scripts/soil-live/requirements.txt
+      - run: python scripts/soil-live/make_live.py --clean
+      - name: Publish to the soil-live branch
+        env: { TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir /tmp/out && cp scripts/soil-live/live.bin /tmp/out/ && cd /tmp/out
+          echo '{"git":{"deploymentEnabled":false}}' > vercel.json
+          git init -q -b soil-live
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add . && git commit -q -m "Live soil temperature $(date -u +%FT%H:%MZ)"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${{ github.repository }}.git" soil-live
+      - name: Keep the schedule enabled
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh workflow enable soil-live.yml --repo ${{ github.repository }} || true
