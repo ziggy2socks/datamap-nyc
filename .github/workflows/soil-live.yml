@@ -5,8 +5,9 @@ name: Refresh live soil temperature
 # make_live.py exits with an error, leaving the last good file up, if anything looks wrong.
 on:
   schedule:
-    # ECMWF runs land about 6.5-7.5 h after 00, 06, 12 and 18 UTC
-    - cron: '52 0,7,12,19 * * *'
+    # GitHub starts scheduled jobs hours late or skips them, so look every hour
+    # and only build when ECMWF has posted a newer run (four a day).
+    - cron: '23 * * * *'
   workflow_dispatch:
   push:
     branches: [master]
@@ -23,11 +24,24 @@ jobs:
       actions: write    # keep the schedule enabled (GitHub pauses it after 60 quiet days)
     steps:
       - uses: actions/checkout@v4
+      - name: Is there a newer run?
+        id: check
+        run: |
+          set -o pipefail
+          if [ "${{ github.event_name }}" = schedule ]; then
+            python3 scripts/soil-live/check.py "https://raw.githubusercontent.com/${{ github.repository }}/soil-live/live.bin" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo build=true | tee -a "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.build == 'true'
         with: { python-version: '3.12' }
-      - run: pip install -q -r scripts/soil-live/requirements.txt
-      - run: python scripts/soil-live/make_live.py --clean
+      - if: steps.check.outputs.build == 'true'
+        run: pip install -q -r scripts/soil-live/requirements.txt
+      - if: steps.check.outputs.build == 'true'
+        run: python scripts/soil-live/make_live.py --clean
       - name: Publish to the soil-live branch
+        if: steps.check.outputs.build == 'true'
         env: { TOKEN: '${{ github.token }}' }
         run: |
           mkdir /tmp/out && cp scripts/soil-live/live.bin /tmp/out/ && cd /tmp/out
