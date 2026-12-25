@@ -331,7 +331,7 @@ html, body, #root {
   font-size: 12px;
 }
 
-.feed-panel--hidden {
+.feed-panel.feed-panel--hidden {
   display: none;
 }
 

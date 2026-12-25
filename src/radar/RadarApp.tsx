@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { RadarCanvas } from './RadarCanvas';
+import { IndexView } from './IndexView';
 import { BarChart } from './BarChart';
 import { MonthChart } from './MonthChart';
 import { TrendsChart } from './TrendsChart';
@@ -11,7 +11,6 @@ import type { Complaint } from './complaints';
 import './RadarApp.css';
 
 const MAX_FEED = 50;
-const DOT_LIFETIME_MS = 10 * 60 * 1000;
 // NYC Open Data 311 uploads daily overnight — data is typically 1-2 days behind
 const DATA_LAG_DAYS = 3;
 
@@ -36,10 +35,17 @@ function maxDataMonth(year: number): number {
   return Math.max(currentMonth - 1, 0);
 }
 
-type ViewMode = 'radar' | 'day' | 'trends' | 'map';
+type ViewMode = 'map' | 'index' | 'day' | 'trends';
+const VIEW_MODES: ViewMode[] = ['map', 'index', 'day', 'trends'];
+function initialView(): ViewMode {
+  const v = new URLSearchParams(window.location.search).get('view') as ViewMode | null;
+  return v && VIEW_MODES.includes(v) ? v : 'map';
+}
+const initialIndexType = new URLSearchParams(window.location.search).get('type') ?? '';
 
 export default function App() {
-  const [viewMode,        setViewMode]        = useState<ViewMode>('map');
+  const [viewMode,        setViewMode]        = useState<ViewMode>(initialView);
+  const [indexType,       setIndexType]       = useState<string>(initialIndexType);
   const [chartResolution, setChartResolution] = useState<'day' | 'month'>('day');
   const [chartMode,       setChartMode]       = useState<ChartMode>('stack');
   const [tooltip, setTooltip] = useState<{ type: string; count: number; totalInBar: number; barIdx: number; x: number; y: number } | null>(null);
@@ -67,19 +73,13 @@ export default function App() {
   const [loading, setLoading] = useState(true);
 
   const [error, setError] = useState<string | null>(null);
-  const [replayTime, setReplayTime] = useState<number>(0);
-  const [dataDate, setDataDate] = useState<string>('');
+  const [, setDataDate] = useState<string>('');
   const [selectedDate, setSelectedDate] = useState('');
   const [latestDataDate, setLatestDataDate] = useState(''); // true ceiling from API
-  const [hoveredKey, setHoveredKey] = useState<string | null>(null);
-  const [selectedDotKey, setSelectedDotKey] = useState<string | null>(null);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [mobilePanel, setMobilePanel] = useState<'none' | 'feed' | 'filters'>('none');
 
-  const replayRef = useRef(0);
   const feedListRef = useRef<HTMLDivElement>(null);
-  const lastTickRef = useRef(0);
-  const needsBatchRef = useRef(false);
 
   function initializeData(data: Complaint[], dateStr: string) {
     const types = getTopComplaintTypes(data, 20);
@@ -88,21 +88,12 @@ export default function App() {
     setActiveTypes(new Set(types));
     setFeed([]);
     setExpandedKey(null);
-    setSelectedDotKey(null);
 
     const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
     const d = new Date(dateStr + 'T12:00:00');
     setDataDate(`${months[d.getMonth()]} ${d.getDate()}`);
     setSelectedDate(dateStr);
 
-    const nycNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/New_York' }));
-    const nycMidnight = new Date(nycNow.getFullYear(), nycNow.getMonth(), nycNow.getDate()).getTime();
-    const nycTimeOfDay = nycNow.getTime() - nycMidnight;
-    const dataStart = new Date(dateStr + 'T00:00:00').getTime();
-    const startReplay = dataStart + nycTimeOfDay;
-    setReplayTime(startReplay);
-    replayRef.current = startReplay;
-    needsBatchRef.current = true; // signal RadarCanvas to batch load
   }
 
   // Initial load
@@ -191,14 +182,19 @@ export default function App() {
 
   const handleViewChange = (mode: ViewMode) => {
     setViewMode(mode);
-    // Default to day view when switching to chart — matches the radar day you were on
+    const p = new URLSearchParams(window.location.search);
+    if (mode === 'index') p.set('view', 'index');
+    else { ['view','q','range','borough','status','agency','type','district','sort'].forEach(k => p.delete(k)); if (mode !== 'map') p.set('view', mode); }
+    const qs = p.toString();
+    history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : ''));
+    // Default to day view when switching to chart — starts on the loaded day
     if (mode === 'day') {
       setChartResolution('day');
     }
     if (mode === 'trends' && trendsData.length === 0) {
       loadTrends(trendsYear, true);
     }
-    if (mode === 'map' && trendsTypes.length === 0) {
+    if ((mode === 'map' || mode === 'index') && trendsTypes.length === 0) {
       loadTrends(trendsYear, false); // load type list without all-years data
     }
   };
@@ -256,26 +252,6 @@ export default function App() {
     setFeed(results.slice(0, MAX_FEED));
   }, [selectedDate, chartResolution]);
 
-  // Replay clock — always 1× real time
-  useEffect(() => {
-    let raf: number;
-    let lastDisplayUpdate = 0;
-    function tick(ts: number) {
-      if (lastTickRef.current) {
-        const dt = Math.min(ts - lastTickRef.current, 50);
-        replayRef.current += dt;
-      }
-      lastTickRef.current = ts;
-      if (ts - lastDisplayUpdate > 500) {
-        lastDisplayUpdate = ts;
-        setReplayTime(replayRef.current);
-      }
-      raf = requestAnimationFrame(tick);
-    }
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
   // Scroll expanded feed item into view
   useEffect(() => {
     if (!expandedKey || !feedListRef.current) return;
@@ -296,17 +272,6 @@ export default function App() {
     [complaints, activeTypes]
   );
 
-  const handleBatchLoad = useCallback((batch: Complaint[]) => {
-    setFeed(batch.slice(0, MAX_FEED));
-  }, []);
-
-  const handlePing = useCallback((complaint: Complaint) => {
-    setFeed(prev => {
-      if (prev.length > 0 && prev[0].unique_key === complaint.unique_key) return prev;
-      return [complaint, ...prev].slice(0, MAX_FEED);
-    });
-  }, []);
-
   const toggleType = (type: string) => {
     setActiveTypes(prev => {
       const next = new Set(prev);
@@ -320,17 +285,11 @@ export default function App() {
     else setActiveTypes(new Set(topTypes));
   };
 
-  const replayDate = new Date(replayTime);
-  const timeStr = replayDate.toLocaleTimeString('en-US', {
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-    hour12: false, timeZone: 'America/New_York',
-  });
-
   return (
     <div className="app">
       {/* ── Mobile top bar ── */}
       <div className="mobile-bar">
-        <div className="mobile-title">NYC 311 RADAR</div>
+        <div className="mobile-title">NYC 311</div>
         <button
           className={`mobile-btn ${mobilePanel === 'filters' ? 'mobile-btn--active' : ''}`}
           onClick={() => setMobilePanel(mobilePanel === 'filters' ? 'none' : 'filters')}
@@ -340,19 +299,34 @@ export default function App() {
       {/* ── Left sidebar (desktop) / overlay (mobile) ── */}
       <div className={`sidebar ${mobilePanel === 'filters' ? 'sidebar--mobile-open' : ''}`}>
         <div className="sidebar-header">
-          <div className="title">NYC 311 RADAR</div>
-          <div className="subtitle">COMPLAINT SCANNER</div>
+          <div className="title">NYC 311</div>
+          <div className="subtitle">SERVICE REQUESTS</div>
 
           {/* View toggle — only thing that stays in sidebar */}
           <div className="view-toggle">
-            <button className={`view-btn${viewMode === 'radar' ? ' active' : ''}`}
-              onClick={() => handleViewChange('radar')} title="Radar view">
+            <button className={`view-btn${viewMode === 'map' ? ' active' : ''}`}
+              onClick={() => handleViewChange('map')} title="Heatmap view">
               <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                <circle cx="9" cy="9" r="7.5" stroke="currentColor" strokeWidth="0.8" opacity="0.5"/>
-                <circle cx="9" cy="9" r="5"   stroke="currentColor" strokeWidth="0.8" opacity="0.5"/>
-                <circle cx="9" cy="9" r="2.5" stroke="currentColor" strokeWidth="0.8" opacity="0.5"/>
-                <line x1="9" y1="9" x2="9" y2="1.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round"/>
-                <circle cx="9" cy="9" r="1" fill="currentColor"/>
+                {/* 3×3 grid of squares representing a heatmap */}
+                {[0,1,2].map(row => [0,1,2].map(col => (
+                  <rect key={`${row}-${col}`}
+                    x={2 + col * 5} y={2 + row * 5}
+                    width="4" height="4" rx="0.6"
+                    fill="currentColor"
+                    opacity={[0.3,0.6,0.4, 0.7,1.0,0.6, 0.3,0.5,0.3][row*3+col]}
+                  />
+                )))}
+              </svg>
+            </button>
+            <button className={`view-btn${viewMode === 'index' ? ' active' : ''}`}
+              onClick={() => handleViewChange('index')} title="Index — search every request">
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                {[3, 7, 11, 15].map(y => (
+                  <g key={y}>
+                    <rect x="1.5" y={y - 0.75} width="2" height="1.5" rx="0.4" fill="currentColor" opacity="0.6"/>
+                    <rect x="5" y={y - 0.75} width={y === 7 ? 9 : y === 15 ? 7 : 11.5} height="1.5" rx="0.4" fill="currentColor"/>
+                  </g>
+                ))}
               </svg>
             </button>
             <button className={`view-btn${viewMode === 'day' ? ' active' : ''}`}
@@ -371,27 +345,17 @@ export default function App() {
                 <line x1="1" y1="16" x2="17" y2="16" stroke="currentColor" strokeWidth="0.7" opacity="0.5"/>
               </svg>
             </button>
-            <button className={`view-btn${viewMode === 'map' ? ' active' : ''}`}
-              onClick={() => handleViewChange('map')} title="Heatmap view">
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                {/* 3×3 grid of squares representing a heatmap */}
-                {[0,1,2].map(row => [0,1,2].map(col => (
-                  <rect key={`${row}-${col}`}
-                    x={2 + col * 5} y={2 + row * 5}
-                    width="4" height="4" rx="0.6"
-                    fill="currentColor"
-                    opacity={[0.3,0.6,0.4, 0.7,1.0,0.6, 0.3,0.5,0.3][row*3+col]}
-                  />
-                )))}
-              </svg>
-            </button>
           </div>
         </div>
 
         <div className="filter-section">
           <div className="filter-header">
             <span className="filter-label">COMPLAINT TYPE</span>
-            {viewMode === 'map' ? (
+            {viewMode === 'index' ? (
+              indexType
+                ? <button className="filter-all" onClick={() => setIndexType('')}>ALL</button>
+                : <span className="filter-label-dim">ALL</span>
+            ) : viewMode === 'map' ? (
               mapActiveTypes.size > 0
                 ? <button className="filter-all" onClick={() => setMapActiveTypes(new Set())}>ALL</button>
                 : <span className="filter-label-dim">ALL</span>
@@ -410,21 +374,26 @@ export default function App() {
           </div>
           <div className="filter-list">
             {(() => {
-              const allList = (viewMode === 'trends' || viewMode === 'map') ? trendsTypes : topTypes;
-              const visibleList = (viewMode === 'trends' || viewMode === 'map') && !trendsTypesExpanded
+              const allList = (viewMode === 'trends' || viewMode === 'map' || viewMode === 'index') ? trendsTypes : topTypes;
+              const visibleList = (viewMode === 'trends' || viewMode === 'map' || viewMode === 'index') && !trendsTypesExpanded
                 ? allList.slice(0, TRENDS_TOP_N)
                 : allList;
               // In map mode: ALL (empty set) = all chips lit; ONE type = only that chip lit
               const mapIsAll = viewMode === 'map' && mapActiveTypes.size === 0;
+              const indexIsAll = viewMode === 'index' && !indexType;
               return (<>
                 {visibleList.map(type => {
-                  const isActive = viewMode === 'map'
+                  const isActive = viewMode === 'index'
+                    ? (indexIsAll || indexType === type)
+                    : viewMode === 'map'
                     ? (mapIsAll || mapActiveTypes.has(type))  // ALL = every chip lit
                     : viewMode === 'trends'
                     ? trendsActiveTypes.has(type)
                     : activeTypes.has(type);
                   const toggle = () => {
-                    if (viewMode === 'trends') {
+                    if (viewMode === 'index') {
+                      setIndexType(prev => (prev === type ? '' : type));
+                    } else if (viewMode === 'trends') {
                       setTrendsActiveTypes(prev => {
                         const next = new Set(prev);
                         if (next.has(type)) next.delete(type); else next.add(type);
@@ -452,7 +421,7 @@ export default function App() {
                     </button>
                   );
                 })}
-                {(viewMode === 'trends' || viewMode === 'map') && allList.length > TRENDS_TOP_N && (
+                {(viewMode === 'trends' || viewMode === 'map' || viewMode === 'index') && allList.length > TRENDS_TOP_N && (
                   <button
                     className="filter-chip filter-chip--more"
                     onClick={() => setTrendsTypesExpanded(v => !v)}
@@ -476,67 +445,18 @@ export default function App() {
         <div className="mobile-backdrop" onClick={() => setMobilePanel('none')} />
       )}
 
-      {/* ── Main view (radar or chart) ── */}
+      {/* ── Main view ── */}
       <div className="radar-wrap">
 
-        {/* RADAR VIEW */}
-        {viewMode === 'radar' && (
-          <div className="view-column">
-            {/* Floating meta — top right of canvas area */}
-            <div className="view-meta-float">
-              {loading ? 'LOADING…' : `${filteredComplaints.length.toLocaleString()} SIGNALS`}
-            </div>
-            <div className="view-column-spacer">
-              <RadarCanvas
-                complaints={filteredComplaints}
-                replayTime={replayTime}
-                dotLifetime={DOT_LIFETIME_MS}
-                onPing={handlePing}
-                onBatchLoad={handleBatchLoad}
-                hoveredKey={hoveredKey || selectedDotKey || expandedKey}
-                onDotClick={(c) => {
-                  setSelectedDotKey(c.unique_key);
-                  // Add to top of feed if not already there
-                  setFeed(prev => {
-                    const exists = prev.some(p => p.unique_key === c.unique_key);
-                    return exists ? prev : [c, ...prev].slice(0, MAX_FEED);
-                  });
-                  // Desktop: expand the item; mobile: just scroll to it
-                  if (window.innerWidth >= 768) {
-                    setExpandedKey(c.unique_key);
-                  } else {
-                    setExpandedKey(null);
-                    // Keep selected brackets on tapped dot, but mobile still just scrolls feed
-                    setTimeout(() => {
-                      const el = feedListRef.current?.querySelector(`[data-key="${c.unique_key}"]`);
-                      el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-                    }, 50);
-                  }
-                }}
-              />
-            </div>
-            {/* Controls bar — time left, date nav right */}
-            <div className="view-controls">
-              <div className="vc-col vc-col--left">
-                <span className="vc-time vc-time--bright">{timeStr}</span>
-              </div>
-              <div className="vc-col vc-col--left" />
-              <div className="vc-col vc-col--center">
-                <button className="vc-nav-btn" onClick={() => switchDate(-1)}>◀</button>
-                <span className="vc-date">{dataDate}</span>
-                <button className="vc-nav-btn"
-                  onClick={() => switchDate(1)}
-                  disabled={selectedDate >= (latestDataDate || maxDataDate())}
-                  style={{ opacity: selectedDate >= (latestDataDate || maxDataDate()) ? 0.25 : undefined }}>▶</button>
-              </div>
-            </div>
-          </div>
+        {/* INDEX VIEW */}
+        {viewMode === 'index' && (
+          <IndexView sidebarType={indexType} onTypeChange={setIndexType} />
         )}
 
         {/* CHART VIEW */}
         {viewMode === 'day' && (
           <div className="view-column">
-            {/* Floating meta — top right, same position as radar */}
+            {/* Floating meta — top right */}
             <div className="view-meta-float">
               {loading ? 'LOADING…'
                 : chartResolution === 'month'
@@ -811,7 +731,7 @@ export default function App() {
       </div>
 
       {/* ── Right feed (desktop) / persistent mini-feed (mobile) ── */}
-      <div className={`feed-panel${viewMode === 'map' ? ' feed-panel--hidden' : ''}`}>
+      <div className={`feed-panel${viewMode === 'map' || viewMode === 'index' ? ' feed-panel--hidden' : ''}`}>
         <div className="feed-header">
           {feed.length > 0 && feed[0].unique_key.startsWith('trends-')
             ? `${feed[0].borough} BREAKDOWN`
@@ -853,7 +773,7 @@ export default function App() {
             });
           })()}
 
-          {/* ── Radar/chart feed — normal complaint rows ── */}
+          {/* ── Chart feed — normal complaint rows ── */}
           {(feed.length === 0 || !feed[0].unique_key.startsWith('trends-')) && feed.map((c) => {
             const isExpanded = expandedKey === c.unique_key;
             return (
@@ -862,8 +782,6 @@ export default function App() {
                 data-key={c.unique_key}
                 className={`feed-item ${isExpanded ? 'feed-item--expanded' : ''}`}
                 style={{ '--item-color': getComplaintColor(c.complaint_type) } as React.CSSProperties}
-                onMouseEnter={() => setHoveredKey(c.unique_key)}
-                onMouseLeave={() => setHoveredKey(null)}
                 onClick={() => setExpandedKey(isExpanded ? null : c.unique_key)}
               >
                 <span className="feed-dot" style={{ background: getComplaintColor(c.complaint_type) }} />
