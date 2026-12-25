@@ -71,6 +71,7 @@ export function getFieldValue(
   if (v < 0) return null; // sentinel -1 means excluded
 
   // Binary: 0 or 1 → 0 or 100
+  if (fieldId === 'flood_future') return Math.min(100, v * (100 / 3));
   if (fieldId === 'flood_100yr' || fieldId === 'flood_storm') {
     return v === 1 ? 100 : 0;
   }

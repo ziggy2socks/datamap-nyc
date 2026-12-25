@@ -49,7 +49,7 @@ def main() -> None:
     if "--retile" in sys.argv and OUT_GEOJSON.exists():
         # Fast path: re-join block_metrics.csv onto the existing dissolve
         blocks = gpd.read_file(OUT_GEOJSON, engine="pyogrio")
-        blocks = blocks[[c for c in blocks.columns if c not in ("canopy_pct", "canopy_rank", "transit_pct", "walk_pct", "park_score")]]
+        blocks = blocks[[c for c in blocks.columns if c not in ("canopy_pct", "canopy_rank", "transit_pct", "walk_pct", "park_score", "heat_f", "cool_pct", "air_pct", "flood_future")]]
         extra = pd.read_csv(ROOT / "data" / "processed" / "block_metrics.csv", dtype={"bbl": str})
         blocks = blocks.merge(extra, on="bbl", how="left")
         OUT_GEOJSON.unlink()

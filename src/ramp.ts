@@ -57,6 +57,10 @@ export const FIELD_GRAYS: Record<string, string> = {
   transit_pct: rampGray(0.6),
   walk_pct:    rampGray(0.45),
   commute:     rampGray(0.3),
+  commute_score: rampGray(0.3),
+  cool_pct:    rampGray(0.76),
+  air_pct:     rampGray(0.55),
+  flood_future: rampGray(0.2),
 };
 
 // ── Arbor ramp (from arborregions' similarity scale) ─────────────────────

@@ -37,6 +37,9 @@ const PARCEL_DATA_LAYERS = [
   { layerId: 'commute',     mapId: 'parcels-commute'     },
   { layerId: 'transit_pct', mapId: 'parcels-transit'     },
   { layerId: 'walk_pct',    mapId: 'parcels-walk'        },
+  { layerId: 'cool_pct',    mapId: 'parcels-heat'        },
+  { layerId: 'air_pct',     mapId: 'parcels-air'         },
+  { layerId: 'flood_future', mapId: 'parcels-flood-future' },
 ] as const;
 
 // Fields delivered per parcel via feature-state (public/data/metrics), not in
@@ -442,7 +445,10 @@ function LayerDetail({ layer, parcel }: LayerDetailProps) {
     case 'canopy_pct':
     case 'transit_pct':
     case 'walk_pct':
-    case 'commute':     return <MetricDetail parcel={parcel} layer={layer} />;
+    case 'commute':
+    case 'cool_pct':
+    case 'air_pct':
+    case 'flood_future': return <MetricDetail parcel={parcel} layer={layer} />;
     default:            return null;
   }
 }
@@ -457,6 +463,18 @@ function MetricDetail({ parcel, layer }: LayerDetailProps) {
       case 'canopy_pct':
         big = String(Math.round(raw)); denom = '%'; bar = Math.min(100, raw * 2);
         interp = parcel.canopy_rank != null ? `Leafier than ${Math.round(parcel.canopy_rank)}% of NYC parcels` : 'Tree canopy within ~100 m';
+        break;
+      case 'cool_pct':
+        big = parcel.heat_f != null ? String(Math.round(parcel.heat_f)) : '—'; denom = '°F'; bar = raw;
+        interp = `Typical summer surface temp · cooler than ${Math.round(raw)}% of parcels`;
+        break;
+      case 'air_pct':
+        big = String(Math.round(raw)); denom = '/100'; bar = raw;
+        interp = `Cleaner air (PM2.5 + NO₂) than ${Math.round(raw)}% of parcels`;
+        break;
+      case 'flood_future':
+        big = ['Outside', 'By 2080s', 'By 2050s', 'Today'][Math.round(raw)] ?? '—'; denom = ''; bar = (raw / 3) * 100;
+        interp = raw >= 3 ? 'In the FEMA 100-year floodplain now' : raw >= 1 ? 'Projected inside the 100-year floodplain with sea-level rise' : 'Outside projected 100-year floodplains through the 2080s';
         break;
       case 'commute':
         big = String(raw); denom = ' min'; bar = Math.max(0, Math.min(100, ((90 - raw) / 80) * 100));
@@ -932,9 +950,10 @@ export default function App() {
     const den: unknown[] = ['+', 0];
     for (const layer of active) {
       const isBinary = layer.id === 'flood_100yr' || layer.id === 'flood_storm';
+      const isLevel = layer.id === 'flood_future';   // 0–3 → 0–100
       const raw = fieldExpr(layer.id, tier);
       const has = ['>=', ['coalesce', raw, -1], 0];
-      const val = isBinary ? ['*', 100, ['coalesce', raw, 0]] : ['coalesce', raw, 0];
+      const val = isBinary ? ['*', 100, ['coalesce', raw, 0]] : isLevel ? ['min', 100, ['*', 100 / 3, ['coalesce', raw, 0]]] : ['coalesce', raw, 0];
       const v = layer.invert ? ['-', 100, val] : val;
       num.push(['case', has, ['*', layer.weight, v], 0]);
       den.push(['case', has, layer.weight, 0]);
@@ -1007,6 +1026,13 @@ export default function App() {
         case 'transit_pct': return arborMetric('transit_pct', tier);
         case 'walk_pct':    return arborMetric('walk_pct', tier);
         case 'commute':     return arborMetric('commute_score', tier);
+        case 'cool_pct':    return arborMetric('cool_pct', tier);
+        case 'air_pct':     return arborMetric('air_pct', tier);
+        case 'flood_future': {
+          const v = fieldExpr('flood_future', tier);
+          // today / 2050s / 2080s floodplain; outside = no fill (grey base shows)
+          return ['step', ['coalesce', v, 0], 'rgba(0,0,0,0)', 0.5, '#9ecae1', 1.5, '#4a8fc4', 2.5, '#123f73'];
+        }
         default:            return colorMap[id];
       }
     };
@@ -1136,7 +1162,7 @@ export default function App() {
   }, [queryParcelAt]);
 
   // ── Per-parcel metrics & commute ─────────────────────────────
-  const STATE_LAYER_IDS = ['park_score', 'canopy_pct', 'transit_pct', 'walk_pct', 'commute'];
+  const STATE_LAYER_IDS = ['park_score', 'canopy_pct', 'transit_pct', 'walk_pct', 'commute', 'cool_pct', 'air_pct', 'flood_future'];
   const needMetrics =
     layers.some(l => l.enabled && STATE_LAYER_IDS.includes(l.id)) ||
     !!activeOverlay?.layers.some(l => l.weight > 0 && STATE_FIELDS.has(l.id)) ||
@@ -1451,9 +1477,9 @@ export default function App() {
                         )}
                         {layer.type === 'categorical' && layer.categories && (
                           <div className="layer-categories">
-                            {Object.entries(layer.categories).map(([code, lbl]) => (
+                            {Object.entries(layer.categories).map(([code, lbl], ci) => (
                               <div key={code} className="category-row">
-                                <span className="category-dot" style={{ background: LAND_USE_COLORS[code] ?? '#ccc' }} />
+                                <span className="category-dot" style={{ background: layer.id === 'landuse' ? (LAND_USE_COLORS[code] ?? '#ccc') : (layer.colorScale[ci] ?? '#ccc') }} />
                                 <span className="category-label">{lbl}</span>
                               </div>
                             ))}

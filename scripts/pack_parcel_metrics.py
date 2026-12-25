@@ -30,19 +30,20 @@ acc = pd.read_parquet(PROC / "parcel_access.parquet")
 can = pd.read_parquet(PROC / "parcel_canopy.parquet")
 pk = pd.read_parquet(PROC / "parcel_park_v2.parquet", columns=["bbl", "park_v2"]).rename(columns={"park_v2": "park_score"})
 pk.loc[pk.park_score < 0, "park_score"] = np.nan   # park parcels: excluded
-df = acc.merge(can, on="bbl", how="left").merge(pk, on="bbl", how="left")
+env = pd.read_parquet(PROC / "parcel_env.parquet", columns=["bbl", "heat_f", "cool_pct", "air_pct", "flood_future"])
+df = acc.merge(can, on="bbl", how="left").merge(pk, on="bbl", how="left").merge(env, on="bbl", how="left")
 df["bbl_n"] = pd.to_numeric(df["bbl"], errors="coerce")
 df = df.dropna(subset=["bbl_n"]).drop_duplicates("bbl_n").sort_values("bbl_n").reset_index(drop=True)
 n = len(df)
 print("parcels", n)
 
 def u8(s):
-    v = pd.to_numeric(s, errors="coerce")
-    return np.where(v.isna(), 255, np.clip(np.round(v), 0, 100)).astype(np.uint8)
+    v = pd.to_numeric(s, errors="coerce").astype("float64")
+    return np.where(v.isna(), 255, np.clip(np.round(v), 0, 254)).astype(np.uint8)
 
 OUT.mkdir(parents=True, exist_ok=True)
 df["bbl_n"].to_numpy(np.float64).tofile(OUT / "index.bin")
-fields = ["canopy_pct", "canopy_rank", "transit_pct", "walk_pct", "park_score"]
+fields = ["canopy_pct", "canopy_rank", "transit_pct", "walk_pct", "park_score", "heat_f", "cool_pct", "air_pct", "flood_future"]
 np.stack([u8(df[f]) for f in fields], axis=1).tofile(OUT / "layers.bin")
 
 st = np.stack([df[f"st{k}"].to_numpy() for k in range(K)], axis=1)

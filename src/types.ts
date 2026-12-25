@@ -32,6 +32,10 @@ export interface ParcelProperties {
   walk_pct?: number | null;
   commute?: number | null;        // minutes to the chosen destination
   commute_score?: number | null;
+  heat_f?: number | null;
+  cool_pct?: number | null;
+  air_pct?: number | null;
+  flood_future?: number | null;
 }
 
 export interface LayerInfo {
@@ -85,7 +89,10 @@ export type OverlayLayerId =
   | 'canopy_rank'
   | 'transit_pct'
   | 'walk_pct'
-  | 'commute_score';
+  | 'commute_score'
+  | 'cool_pct'
+  | 'air_pct'
+  | 'flood_future';
 
 export interface OverlayLayer {
   id: OverlayLayerId;
@@ -119,5 +126,8 @@ export const OVERLAY_FIELDS: Record<OverlayLayerId, {
   canopy_rank:  { label: 'Tree Canopy',         description: 'Percentile rank of tree canopy share within ~100 m (2021)',   defaultInvert: false, isBinary: false },
   transit_pct:  { label: 'Transit Access',      description: 'Percentile rank of AM-peak subway service within walking distance', defaultInvert: false, isBinary: false },
   walk_pct:     { label: 'Walkability',         description: 'Percentile rank of destinations, street connectivity and transit within 10 min walk', defaultInvert: false, isBinary: false },
+  cool_pct:     { label: 'Summer Coolness',     description: 'Percentile rank of median summer surface temperature, cooler = higher (Landsat 2021–25)', defaultInvert: false, isBinary: false },
+  air_pct:      { label: 'Air Quality',         description: 'Percentile rank of combined PM2.5 + NO2, cleaner = higher (NYCCAS 2023–24)', defaultInvert: false, isBinary: false },
+  flood_future: { label: 'Future Flood Risk',   description: 'In 100-yr floodplain today / by 2050s / by 2080s (0–3, invert to avoid)', defaultInvert: true, isBinary: false },
   commute_score:{ label: 'Commute Time',        description: 'Shorter typical subway+walk trip to your chosen destination scores higher (10 min = 100, 90 min = 0). Set a destination on the Commute Time layer.', defaultInvert: false, isBinary: false },
 };
