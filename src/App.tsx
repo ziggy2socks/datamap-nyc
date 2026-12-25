@@ -40,6 +40,8 @@ const PARCEL_DATA_LAYERS = [
   { layerId: 'cool_pct',    mapId: 'parcels-heat'        },
   { layerId: 'air_pct',     mapId: 'parcels-air'         },
   { layerId: 'flood_future', mapId: 'parcels-flood-future' },
+  { layerId: 'grocery_pct', mapId: 'parcels-grocery' },
+  { layerId: 'quiet_pct',   mapId: 'parcels-quiet' },
 ] as const;
 
 // Fields delivered per parcel via feature-state (public/data/metrics), not in
@@ -448,6 +450,8 @@ function LayerDetail({ layer, parcel }: LayerDetailProps) {
     case 'commute':
     case 'cool_pct':
     case 'air_pct':
+    case 'grocery_pct':
+    case 'quiet_pct':
     case 'flood_future': return <MetricDetail parcel={parcel} layer={layer} />;
     default:            return null;
   }
@@ -471,6 +475,14 @@ function MetricDetail({ parcel, layer }: LayerDetailProps) {
       case 'air_pct':
         big = String(Math.round(raw)); denom = '/100'; bar = raw;
         interp = `Cleaner air (PM2.5 + NO₂) than ${Math.round(raw)}% of parcels`;
+        break;
+      case 'grocery_pct':
+        big = parcel.grocery_min != null ? (parcel.grocery_min >= 40 ? '40+' : String(Math.round(parcel.grocery_min))) : '—'; denom = ' min walk'; bar = raw;
+        interp = `Closer to a supermarket than ${Math.round(raw)}% of parcels`;
+        break;
+      case 'quiet_pct':
+        big = String(Math.round(raw)); denom = '/100'; bar = raw;
+        interp = `Quieter than ${Math.round(raw)}% of parcels`;
         break;
       case 'flood_future':
         big = ['Outside', 'By 2080s', 'By 2050s', 'Today'][Math.round(raw)] ?? '—'; denom = ''; bar = (raw / 3) * 100;
@@ -1028,6 +1040,8 @@ export default function App() {
         case 'commute':     return arborMetric('commute_score', tier);
         case 'cool_pct':    return arborMetric('cool_pct', tier);
         case 'air_pct':     return arborMetric('air_pct', tier);
+        case 'grocery_pct': return arborMetric('grocery_pct', tier);
+        case 'quiet_pct':   return arborMetric('quiet_pct', tier);
         case 'flood_future': {
           const v = fieldExpr('flood_future', tier);
           // today / 2050s / 2080s floodplain; outside = no fill (grey base shows)
@@ -1162,7 +1176,7 @@ export default function App() {
   }, [queryParcelAt]);
 
   // ── Per-parcel metrics & commute ─────────────────────────────
-  const STATE_LAYER_IDS = ['park_score', 'canopy_pct', 'transit_pct', 'walk_pct', 'commute', 'cool_pct', 'air_pct', 'flood_future'];
+  const STATE_LAYER_IDS = ['park_score', 'canopy_pct', 'transit_pct', 'walk_pct', 'commute', 'cool_pct', 'air_pct', 'flood_future', 'grocery_pct', 'quiet_pct'];
   const needMetrics =
     layers.some(l => l.enabled && STATE_LAYER_IDS.includes(l.id)) ||
     !!activeOverlay?.layers.some(l => l.weight > 0 && STATE_FIELDS.has(l.id)) ||

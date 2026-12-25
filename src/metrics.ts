@@ -5,7 +5,7 @@
  * Files are gzip'd on disk and decompressed in the browser, so they are
  * small on the wire regardless of how the host serves .gz.
  */
-export const METRIC_FIELDS = ['canopy_pct', 'canopy_rank', 'transit_pct', 'walk_pct', 'park_score', 'heat_f', 'cool_pct', 'air_pct', 'flood_future'] as const;
+export const METRIC_FIELDS = ['canopy_pct', 'canopy_rank', 'transit_pct', 'walk_pct', 'park_score', 'heat_f', 'cool_pct', 'air_pct', 'flood_future', 'grocery_min', 'grocery_pct', 'quiet_pct'] as const;
 const NF = METRIC_FIELDS.length;
 export type MetricField = typeof METRIC_FIELDS[number];
 

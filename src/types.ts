@@ -36,6 +36,9 @@ export interface ParcelProperties {
   cool_pct?: number | null;
   air_pct?: number | null;
   flood_future?: number | null;
+  grocery_min?: number | null;
+  grocery_pct?: number | null;
+  quiet_pct?: number | null;
 }
 
 export interface LayerInfo {
@@ -92,7 +95,9 @@ export type OverlayLayerId =
   | 'commute_score'
   | 'cool_pct'
   | 'air_pct'
-  | 'flood_future';
+  | 'flood_future'
+  | 'grocery_pct'
+  | 'quiet_pct';
 
 export interface OverlayLayer {
   id: OverlayLayerId;
@@ -129,5 +134,7 @@ export const OVERLAY_FIELDS: Record<OverlayLayerId, {
   cool_pct:     { label: 'Summer Coolness',     description: 'Percentile rank of median summer surface temperature, cooler = higher (Landsat 2021–25)', defaultInvert: false, isBinary: false },
   air_pct:      { label: 'Air Quality',         description: 'Percentile rank of combined PM2.5 + NO2, cleaner = higher (NYCCAS 2023–24)', defaultInvert: false, isBinary: false },
   flood_future: { label: 'Future Flood Risk',   description: 'In 100-yr floodplain today / by 2050s / by 2080s (0–3, invert to avoid)', defaultInvert: true, isBinary: false },
+  grocery_pct:  { label: 'Grocery Access',      description: 'Walking time to the nearest supermarket, closer = higher', defaultInvert: false, isBinary: false },
+  quiet_pct:    { label: 'Quiet',               description: '311 noise complaints + highway/elevated-rail proximity, quieter = higher', defaultInvert: false, isBinary: false },
   commute_score:{ label: 'Commute Time',        description: 'Shorter typical subway+walk trip to your chosen destination scores higher (10 min = 100, 90 min = 0). Set a destination on the Commute Time layer.', defaultInvert: false, isBinary: false },
 };

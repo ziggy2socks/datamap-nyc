@@ -31,7 +31,7 @@ can = pd.read_parquet(PROC / "parcel_canopy.parquet")
 pk = pd.read_parquet(PROC / "parcel_park_v2.parquet", columns=["bbl", "park_v2"]).rename(columns={"park_v2": "park_score"})
 pk.loc[pk.park_score < 0, "park_score"] = np.nan   # park parcels: excluded
 env = pd.read_parquet(PROC / "parcel_env.parquet", columns=["bbl", "heat_f", "cool_pct", "air_pct", "flood_future"])
-df = acc.merge(can, on="bbl", how="left").merge(pk, on="bbl", how="left").merge(env, on="bbl", how="left")
+df = acc.merge(can, on="bbl", how="left").merge(pk, on="bbl", how="left").merge(env, on="bbl", how="left").merge(pd.read_parquet(PROC / "parcel_noise_grocery.parquet", columns=["bbl", "grocery_min", "grocery_pct", "quiet_pct"]), on="bbl", how="left")
 df["bbl_n"] = pd.to_numeric(df["bbl"], errors="coerce")
 df = df.dropna(subset=["bbl_n"]).drop_duplicates("bbl_n").sort_values("bbl_n").reset_index(drop=True)
 n = len(df)
@@ -43,7 +43,7 @@ def u8(s):
 
 OUT.mkdir(parents=True, exist_ok=True)
 df["bbl_n"].to_numpy(np.float64).tofile(OUT / "index.bin")
-fields = ["canopy_pct", "canopy_rank", "transit_pct", "walk_pct", "park_score", "heat_f", "cool_pct", "air_pct", "flood_future"]
+fields = ["canopy_pct", "canopy_rank", "transit_pct", "walk_pct", "park_score", "heat_f", "cool_pct", "air_pct", "flood_future", "grocery_min", "grocery_pct", "quiet_pct"]
 np.stack([u8(df[f]) for f in fields], axis=1).tofile(OUT / "layers.bin")
 
 st = np.stack([df[f"st{k}"].to_numpy() for k in range(K)], axis=1)
