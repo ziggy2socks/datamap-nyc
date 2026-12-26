@@ -6,6 +6,9 @@ Parcel-level suitability mapping for New York City: a web take on Ian McHarg's a
 - **Repo:** git@github.com:ziggy2socks/datamap-nyc.git (SSH remote). Vercel **deploys from GitHub on push**. The Vercel CLI token from OpenClaw's notes returned "Not authorized" (Dec 9), so deploy by pushing.
 - **History:** the project was built with OpenClaw (Discord #datamap) and with Claude Code sessions. This file replaces that chat history.
 
+## 311 route
+See **HANDOFF-311.md**. As of Dec 25: radar view removed, searchable Index view added (`?view=index`).
+
 ## Before you start
 - **The local copy is 6 commits behind origin.** A GitHub Action (`.github/workflows/bake-forecast.yml`, cron `0 2 * * *`) commits baked 7-day forecast tiles every night. Run `git pull` first.
 - **One uncommitted change:** `public/data/soil_globe_texture_forecast.bin`, a stale local forecast bake. It's probably safe to discard (`git checkout -- public/data/soil_globe_texture_forecast.bin`) before pulling, but check with Bo if unsure.
