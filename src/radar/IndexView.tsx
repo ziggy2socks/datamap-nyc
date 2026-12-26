@@ -138,7 +138,7 @@ function place(r: Row): string {
   if (r.incident_address) return titleCase(r.incident_address);
   if (r.intersection_street_1 && r.intersection_street_2)
     return titleCase(r.intersection_street_1) + ' & ' + titleCase(r.intersection_street_2);
-  return titleCase(r.intersection_street_1) || '—';
+  return titleCase(r.intersection_street_1) || 'No address listed';
 }
 
 // ── Component ────────────────────────────────────────────────────
@@ -415,7 +415,7 @@ function RowView({ r, open, closed, took, onToggle, onFilter }: {
         </td>
         <td className="c-where">
           <div>{place(r)}</div>
-          <div className="ix-sub">{[titleCase(r.borough), r.incident_zip].filter(Boolean).join(' · ')}</div>
+          <div className="ix-sub">{[r.borough === 'Unspecified' ? '' : titleCase(r.borough), r.incident_zip].filter(Boolean).join(' · ')}</div>
         </td>
         <td className="c-agency" title={r.agency_name}>{r.agency}</td>
         <td className="c-status">
@@ -437,9 +437,9 @@ function RowView({ r, open, closed, took, onToggle, onFilter }: {
                 <dt>Closed</dt><dd>{r.closed_date ? fmtFull(r.closed_date) + (took ? ' (' + took + ')' : '') : '—'}</dd>
                 <dt>Agency</dt><dd><button className="ix-link" onClick={() => onFilter({ agency: r.agency ?? '' })}>{r.agency_name || r.agency}</button></dd>
                 {r.location_type && <><dt>Location type</dt><dd>{r.location_type}</dd></>}
-                {r.community_board && <><dt>Community board</dt><dd>{titleCase(r.community_board)}</dd></>}
+                {r.community_board && !/unspecified/i.test(r.community_board) && <><dt>Community board</dt><dd>{titleCase(r.community_board)}</dd></>}
                 {r.council_district && <><dt>Council district</dt><dd><button className="ix-link" onClick={() => onFilter({ district: String(+r.council_district!) })}>District {+r.council_district}</button></dd></>}
-                {r.police_precinct && <><dt>Precinct</dt><dd>{r.police_precinct.replace('Precinct ', '')}</dd></>}
+                {r.police_precinct && r.police_precinct !== 'Unspecified' && <><dt>Precinct</dt><dd>{r.police_precinct.replace('Precinct ', '')}</dd></>}
                 <dt>Request #</dt><dd className="ix-mono">{r.unique_key}</dd>
               </dl>
               <div className="ix-actions">
