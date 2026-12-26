@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { basemapStyle } from './basemap';
 import type { ParcelProperties, SchoolZoneProperties, Layer, LayerInfo, Overlay } from './types';
 import { LAYER_GROUPS, LAYERS, LAND_USE_COLORS, LAND_USE_LABELS } from './layers';
-import { FIELD_GRAYS, RAMP_ACCENT, rampGray, rampT, STOPS, arborRamp, arborColor } from './ramp';
+import { FIELD_GRAYS, RAMP_ACCENT, rampGray, rampT, STOPS, arborRamp, arborColor, FACT_PALETTES, paletteColor } from './ramp';
 import nycBoundary from './nyc_boundary.json';
 import { OverlayPanel } from './OverlayPanel';
 import { initOverlays, computeComposite, getLayerBreakdown } from './overlays';
@@ -118,12 +118,12 @@ function getParkScoreColor(score: number): string {
 }
 
 function getHeightColor(floors: number): string {
-  return rampGray(rampT(floors, STOPS.numfloors));
+  return paletteColor(FACT_PALETTES.height, rampT(floors, STOPS.numfloors));
 }
 
 function getYearBuiltColor(year: number): string {
   if (!year) return 'rgba(0,0,0,0)';
-  return rampGray(rampT(year, STOPS.yearbuilt, true));
+  return paletteColor(FACT_PALETTES.year, rampT(year, STOPS.yearbuilt, true));
 }
 
 // ── MapLibre expressions ──────────────────────────────────────
@@ -134,11 +134,12 @@ function getYearBuiltColor(year: number): string {
 // colors changed.
 
 /** interpolate expression mapping each stop evenly onto the white→black ramp. */
-function grayRamp(input: unknown, stops: number[], reverse = false): unknown[] {
+function grayRamp(input: unknown, stops: number[], reverse = false, palette?: readonly string[]): unknown[] {
   const n = stops.length - 1;
+  const col = (t: number) => (palette ? paletteColor(palette, t) : rampGray(t));
   return [
     'interpolate', ['linear'], input,
-    ...stops.flatMap((v, i) => [v, rampGray(reverse ? 1 - i / n : i / n)]),
+    ...stops.flatMap((v, i) => [v, col(reverse ? 1 - i / n : i / n)]),
   ];
 }
 
@@ -148,18 +149,18 @@ const PARK_SCORE_COLOR = [
   arborRamp(['get', 'park_score']),
 ];
 
-const HEIGHT_COLOR = grayRamp(['get', 'numfloors'], STOPS.numfloors);
+const HEIGHT_COLOR = grayRamp(['get', 'numfloors'], STOPS.numfloors, false, FACT_PALETTES.height);
 
 const DENSITY_COLOR = grayRamp(
   ['/', ['*', ['to-number', ['get', 'unitsres']], 1000], ['+', ['to-number', ['get', 'lotarea']], 1]],
-  STOPS.density,
+  STOPS.density, false, FACT_PALETTES.density,
 );
 
 // Older = darker. Unknown year (0) is left transparent rather than painted "new".
 const YEARBUILT_COLOR = [
   'case',
   ['<=', ['to-number', ['get', 'yearbuilt']], 0], 'rgba(0,0,0,0)',
-  grayRamp(['get', 'yearbuilt'], STOPS.yearbuilt, true),
+  grayRamp(['get', 'yearbuilt'], STOPS.yearbuilt, true, FACT_PALETTES.year),
 ];
 
 // Binary layers: in-zone parcels black; everything else hidden via opacity (sync effect).
@@ -1026,9 +1027,13 @@ export default function App() {
     if (!mapLoaded || !mapInstance.current) return;
     const map = mapInstance.current;
 
+    // Access layers (walk, transit, grocery, commute) skip park/open-space
+    // parcels: a park isn't somewhere you live, so it stays base grey.
+    const NO_PARKS = new Set(['walk_pct', 'transit_pct', 'grocery_pct', 'commute_score']);
     const arborMetric = (field: string, tier: 'block' | 'poly') => {
       const v = fieldExpr(field, tier);
-      return ['case', ['<', ['coalesce', v, -1], 0], 'rgba(0,0,0,0)', arborRamp(['coalesce', v, 0])];
+      const park = NO_PARKS.has(field) ? ['==', ['to-string', ['get', 'landuse']], '09'] : false;
+      return ['case', ['any', park, ['<', ['coalesce', v, -1], 0]], 'rgba(0,0,0,0)', arborRamp(['coalesce', v, 0])];
     };
     const colorFor = (id: string, tier: 'block' | 'poly'): unknown => {
       switch (id) {

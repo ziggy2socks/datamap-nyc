@@ -1,4 +1,4 @@
-import { GRAY_LEGEND, RAMP_ACCENT, rampGray, ARBOR_LEGEND, ARBOR_ACCENT } from './ramp';
+import { RAMP_ACCENT, rampGray, ARBOR_LEGEND, ARBOR_ACCENT, FACT_PALETTES } from './ramp';
 import type { Layer, LayerGroup } from './types';
 
 export const LAND_USE_LABELS: Record<string, string> = {
@@ -311,8 +311,8 @@ export const LAYER_GROUPS: LayerGroup[] = [
         },
         property: 'numfloors',
         type: 'continuous',
-        colorScale: GRAY_LEGEND,
-        accentColor: RAMP_ACCENT,
+        colorScale: [...FACT_PALETTES.height],
+        accentColor: FACT_PALETTES.height[3],
         legendMin: 'Low-rise',
         legendMax: 'Tower',
         enabled: false,
@@ -330,8 +330,8 @@ export const LAYER_GROUPS: LayerGroup[] = [
         },
         property: 'yearbuilt',
         type: 'continuous',
-        colorScale: GRAY_LEGEND,
-        accentColor: RAMP_ACCENT,
+        colorScale: [...FACT_PALETTES.year],
+        accentColor: FACT_PALETTES.year[3],
         legendMin: 'Newer',
         legendMax: 'Older',
         enabled: false,
@@ -350,8 +350,8 @@ export const LAYER_GROUPS: LayerGroup[] = [
         },
         property: 'density',
         type: 'continuous',
-        colorScale: GRAY_LEGEND,
-        accentColor: RAMP_ACCENT,
+        colorScale: [...FACT_PALETTES.density],
+        accentColor: FACT_PALETTES.density[3],
         legendMin: 'Sparse',
         legendMax: 'Dense',
         enabled: false,

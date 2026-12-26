@@ -92,3 +92,21 @@ export function arborColor(v: number): string {
   }
   return s[s.length - 1][1];
 }
+
+// ── Fact palettes ──────────────────────────────────────────────────────
+// Neutral facts (not good/bad) get quiet single-hue ramps, light → dark,
+// so they read as distinct layers without borrowing the score ramp.
+export const FACT_PALETTES = {
+  height:  ['#eef0f2', '#b9c2cc', '#6f7f91', '#2f3d4f', '#141c26'],   // slate
+  year:    ['#f7f1e8', '#e2cfb8', '#b89270', '#7a5533', '#3a2614'],   // sepia: older = darker
+  density: ['#f1f3ec', '#c3cdb0', '#7f9466', '#46593a', '#1f2a1a'],   // moss
+} as const;
+function lerpHex(a: string, b: string, t: number) {
+  const h = (c: string, k: number) => parseInt(c.slice(1 + 2 * k, 3 + 2 * k), 16);
+  return 'rgb(' + [0, 1, 2].map(k => Math.round(h(a, k) + (h(b, k) - h(a, k)) * t)).join(',') + ')';
+}
+/** JS colour along a 5-step palette for position t ∈ [0,1]. */
+export function paletteColor(p: readonly string[], t: number): string {
+  const x = Math.max(0, Math.min(1, t)) * (p.length - 1); const i = Math.min(p.length - 2, Math.floor(x));
+  return lerpHex(p[i], p[i + 1], x - i);
+}
