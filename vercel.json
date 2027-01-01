@@ -84,6 +84,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/find",
+      "destination": "/index.html"
+    },
+    {
       "source": "/permits",
       "destination": "/index.html"
     },

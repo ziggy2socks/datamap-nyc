@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { basemapStyle } from './basemap';
 import type { ParcelProperties, SchoolZoneProperties, Layer, LayerInfo, Overlay } from './types';
 import { LAYER_GROUPS, LAYERS, LAND_USE_COLORS, LAND_USE_LABELS } from './layers';
-import { FIELD_GRAYS, RAMP_ACCENT, rampGray, rampT, STOPS, arborRamp, arborColor, FACT_PALETTES, paletteColor } from './ramp';
+import { FIELD_COLORS, RAMP_ACCENT, rampGray, rampT, STOPS, DAYLIGHT, FLOOD, OPEN_SPACE, LAYER_PALETTE, accent, paletteExpr, paletteAt, paletteColor, matchExpr, matchColor, type PaletteKey } from './ramp';
 import nycBoundary from './nyc_boundary.json';
 import { OverlayPanel } from './OverlayPanel';
 import { initOverlays, computeComposite, getLayerBreakdown } from './overlays';
@@ -91,7 +91,7 @@ const protocol = new Protocol();
 maplibregl.addProtocol('pmtiles', protocol.tile);
 
 // ── Overlay breakdown colors (matching OverlayPanel.tsx FIELD_COLORS) ────────
-const BREAKDOWN_COLORS = FIELD_GRAYS;
+const BREAKDOWN_COLORS = FIELD_COLORS;
 
 // ── Shared info panel ────────────────────────────────────────
 
@@ -114,26 +114,25 @@ function LayerInfoPanel({ info }: { info: LayerInfo }) {
 // ── Color helpers ─────────────────────────────────────────────
 
 function getParkScoreColor(score: number): string {
-  return arborColor(score);
+  return paletteAt('park_score', score);
 }
 
 function getHeightColor(floors: number): string {
-  return paletteColor(FACT_PALETTES.height, rampT(floors, STOPS.numfloors));
+  return paletteColor(DAYLIGHT.height, rampT(floors, STOPS.numfloors));
 }
 
 function getYearBuiltColor(year: number): string {
   if (!year) return 'rgba(0,0,0,0)';
-  return paletteColor(FACT_PALETTES.year, rampT(year, STOPS.yearbuilt, true));
+  return paletteColor(DAYLIGHT.year, rampT(year, STOPS.yearbuilt, true));
 }
 
 // ── MapLibre expressions ──────────────────────────────────────
 //
-// Every layer uses the same monochrome ramp: white (low) → black (high).
-// One visual language across the map, so layers compare by value, not hue.
-// Breakpoints keep each dataset's original (non-linear) stops; only the
-// colors changed.
+// Each layer has its own Daylight palette (ramp.ts): near-white = less,
+// deep and saturated = more. Breakpoints keep each dataset's original
+// (non-linear) stops, spread evenly over the palette.
 
-/** interpolate expression mapping each stop evenly onto the white→black ramp. */
+/** interpolate expression mapping each stop evenly onto a palette (grey if none). */
 function grayRamp(input: unknown, stops: number[], reverse = false, palette?: readonly string[]): unknown[] {
   const n = stops.length - 1;
   const col = (t: number) => (palette ? paletteColor(palette, t) : rampGray(t));
@@ -146,27 +145,27 @@ function grayRamp(input: unknown, stops: number[], reverse = false, palette?: re
 const PARK_SCORE_COLOR = [
   'case',
   ['<', ['get', 'park_score'], 0], 'rgba(0,0,0,0)',   // park parcels themselves: excluded
-  arborRamp(['get', 'park_score']),
+  paletteExpr('park_score', ['get', 'park_score']),
 ];
 
-const HEIGHT_COLOR = grayRamp(['get', 'numfloors'], STOPS.numfloors, false, FACT_PALETTES.height);
+const HEIGHT_COLOR = grayRamp(['get', 'numfloors'], STOPS.numfloors, false, DAYLIGHT.height);
 
 const DENSITY_COLOR = grayRamp(
   ['/', ['*', ['to-number', ['get', 'unitsres']], 1000], ['+', ['to-number', ['get', 'lotarea']], 1]],
-  STOPS.density, false, FACT_PALETTES.density,
+  STOPS.density, false, DAYLIGHT.density,
 );
 
 // Older = darker. Unknown year (0) is left transparent rather than painted "new".
 const YEARBUILT_COLOR = [
   'case',
   ['<=', ['to-number', ['get', 'yearbuilt']], 0], 'rgba(0,0,0,0)',
-  grayRamp(['get', 'yearbuilt'], STOPS.yearbuilt, true, FACT_PALETTES.year),
+  grayRamp(['get', 'yearbuilt'], STOPS.yearbuilt, true, DAYLIGHT.year),
 ];
 
-// Binary layers: in-zone parcels black; everything else hidden via opacity (sync effect).
-const FLOOD_100YR_COLOR = rampGray(1);
+// Binary layers: in-zone parcels in flood blue; everything else hidden via opacity (sync effect).
+const FLOOD_100YR_COLOR = FLOOD.fema;
 
-const FLOOD_STORM_COLOR = rampGray(1);
+const FLOOD_STORM_COLOR = FLOOD.storm;
 
 function buildLandUseExpression() {
   const cases: unknown[] = ['match', ['get', 'landuse']];
@@ -313,7 +312,7 @@ function DensityDetail({ parcel, layer }: { parcel: ParcelProperties; layer: Lay
     density < 5   ? 'Medium–high' :
     density < 10  ? 'High' : 'Very high';
 
-  const color = density === 0 ? 'var(--text-tertiary)' : rampGray(rampT(density, STOPS.density));
+  const color = density === 0 ? 'var(--text-tertiary)' : paletteColor(DAYLIGHT.density, rampT(density, STOPS.density));
 
   return (
     <div className="layer-detail-section">
@@ -463,6 +462,7 @@ function MetricDetail({ parcel, layer }: LayerDetailProps) {
   const raw = parcel[layer.id as keyof ParcelProperties] as number | null | undefined;
   const has = raw != null && raw >= 0;
   let big = '—', denom = '', bar = 0, interp = '';
+  const pal = LAYER_PALETTE[layer.id] as PaletteKey | undefined;
   if (has) {
     switch (layer.id) {
       case 'canopy_pct':
@@ -498,10 +498,21 @@ function MetricDetail({ parcel, layer }: LayerDetailProps) {
         interp = layer.id === 'transit_pct' ? `More subway service nearby than ${Math.round(raw)}% of parcels` : `More walkable than ${Math.round(raw)}% of parcels`;
     }
   }
+  // Swatch and bar take the parcel's own colour on the layer's palette.
+  let tone = layer.accentColor;
+  if (has) {
+    if (layer.id === 'flood_future') tone = [FLOOD.by2080, FLOOD.by2080, FLOOD.by2050, FLOOD.today][Math.round(raw)] ?? tone;
+    else if (pal) {
+      const v = layer.id === 'cool_pct' ? 100 - raw
+        : layer.id === 'canopy_pct' ? (parcel.canopy_rank ?? bar)
+        : layer.id === 'commute' ? bar : raw;
+      tone = paletteAt(pal, v);
+    }
+  }
   return (
     <div className="layer-detail-section">
       <div className="layer-detail-header">
-        <div className="layer-detail-swatch" style={{ background: layer.accentColor }} />
+        <div className="layer-detail-swatch" style={{ background: tone }} />
         <span className="layer-detail-name">{layer.label}</span>
         <button className="detail-info-btn" onClick={() => setShowInfo(v => !v)}>{showInfo ? '✕' : 'ⓘ'}</button>
       </div>
@@ -512,7 +523,7 @@ function MetricDetail({ parcel, layer }: LayerDetailProps) {
           <div className="layer-detail-score-value" style={{ color: 'var(--text)' }}>
             {big}<span className="layer-detail-score-denom">{denom}</span>
           </div>
-          <div className="layer-detail-bar"><div className="layer-detail-bar-fill" style={{ width: `${bar}%`, background: 'var(--text)' }} /></div>
+          <div className="layer-detail-bar"><div className="layer-detail-bar-fill" style={{ width: `${bar}%`, background: tone }} /></div>
           <div className="layer-detail-interp">{interp}</div>
         </div>
       )}
@@ -529,9 +540,9 @@ const ZONE_TYPE_LABELS: Record<ZoneType, string> = {
 };
 
 const ZONE_TYPE_COLORS: Record<ZoneType, string> = {
-  elementary: RAMP_ACCENT,
-  middle: RAMP_ACCENT,
-  high: RAMP_ACCENT,
+  elementary: accent('school'),
+  middle: accent('school'),
+  high: accent('school'),
 };
 
 function SchoolZoneDetail({ zone }: { zone: SchoolZoneProperties }) {
@@ -704,9 +715,9 @@ export default function App() {
       // Semi-transparent fills showing the raw source geometry (FEMA / NYC DEP polygons)
       // These sit BELOW parcel dots — parcel dots remain clickable on top
       [
-        { id: 'flood-poly-100yr',  url: '/data/flood_100yr.geojson',   color: 'rgba(17,17,17,0.10)', stroke: 'rgba(17,17,17,0.45)' },
-        { id: 'flood-poly-storm',  url: '/data/flood_moderate.geojson', color: 'rgba(17,17,17,0.10)', stroke: 'rgba(17,17,17,0.45)' },
-        { id: 'open-space-poly',   url: '/data/open_spaces.geojson?v=13',   color: 'rgba(17,17,17,0.10)', stroke: 'rgba(17,17,17,0.40)' },
+        { id: 'flood-poly-100yr',  url: '/data/flood_100yr.geojson',   color: FLOOD.fema,  stroke: FLOOD.fema },
+        { id: 'flood-poly-storm',  url: '/data/flood_moderate.geojson', color: FLOOD.storm, stroke: FLOOD.storm },
+        { id: 'open-space-poly',   url: '/data/open_spaces.geojson?v=13',   color: OPEN_SPACE, stroke: OPEN_SPACE },
       ].forEach(({ id, url, color, stroke }) => {
         map.addSource(id, { type: 'geojson', data: url });
         map.addLayer({
@@ -753,7 +764,7 @@ export default function App() {
           source: `school-zones-${zt}`,
           filter: ['to-boolean', ['get', 'ela_percentile']],
           paint: {
-            'fill-color': grayRamp(['get', 'ela_percentile'], STOPS.ela_percentile) as maplibregl.DataDrivenPropertyValueSpecification<string>,
+            'fill-color': paletteExpr('school', ['get', 'ela_percentile']) as maplibregl.DataDrivenPropertyValueSpecification<string>,
             'fill-opacity': 0,
           },
           layout: { visibility: 'none' },
@@ -975,7 +986,7 @@ export default function App() {
       'case',
       ['<', ['coalesce', ['get', 'park_score'], 0], 0], 'rgba(0,0,0,0)',
       ['<=', den, 0], 'rgba(0,0,0,0)',
-      arborRamp(['/', num, den]),
+      matchExpr(['/', num, den]),
     ];
   };
 
@@ -1030,27 +1041,30 @@ export default function App() {
     // Access layers (walk, transit, grocery, commute) skip park/open-space
     // parcels: a park isn't somewhere you live, so it stays base grey.
     const NO_PARKS = new Set(['walk_pct', 'transit_pct', 'grocery_pct', 'commute_score']);
-    const arborMetric = (field: string, tier: 'block' | 'poly') => {
+    // Each metric on its own Daylight palette. Heat is drawn as heat
+    // (hot = deep red), i.e. 100 − cool_pct; the score itself is unchanged.
+    const metricColor = (field: string, tier: 'block' | 'poly', id: string) => {
       const v = fieldExpr(field, tier);
       const park = NO_PARKS.has(field) ? ['==', ['to-string', ['get', 'landuse']], '09'] : false;
-      return ['case', ['any', park, ['<', ['coalesce', v, -1], 0]], 'rgba(0,0,0,0)', arborRamp(['coalesce', v, 0])];
+      const x = id === 'cool_pct' ? ['-', 100, ['coalesce', v, 0]] : ['coalesce', v, 0];
+      return ['case', ['any', park, ['<', ['coalesce', v, -1], 0]], 'rgba(0,0,0,0)', paletteExpr(LAYER_PALETTE[id] as PaletteKey, x)];
     };
     const colorFor = (id: string, tier: 'block' | 'poly'): unknown => {
       switch (id) {
-        case 'school_zones': return ['case', ['<', ['coalesce', ['get', 'el_ela_pct'], -1], 0], 'rgba(0,0,0,0)', arborRamp(['get', 'el_ela_pct'])];
-        case 'park_score':  return arborMetric('park_score', tier);   // v2 scores (metrics / block tiles)
-        case 'canopy_pct':  return arborMetric('canopy_rank', tier);
-        case 'transit_pct': return arborMetric('transit_pct', tier);
-        case 'walk_pct':    return arborMetric('walk_pct', tier);
-        case 'commute':     return arborMetric('commute_score', tier);
-        case 'cool_pct':    return arborMetric('cool_pct', tier);
-        case 'air_pct':     return arborMetric('air_pct', tier);
-        case 'grocery_pct': return arborMetric('grocery_pct', tier);
-        case 'quiet_pct':   return arborMetric('quiet_pct', tier);
+        case 'school_zones': return ['case', ['<', ['coalesce', ['get', 'el_ela_pct'], -1], 0], 'rgba(0,0,0,0)', paletteExpr('school', ['get', 'el_ela_pct'])];
+        case 'park_score':  return metricColor('park_score', tier, id);   // v2 scores (metrics / block tiles)
+        case 'canopy_pct':  return metricColor('canopy_rank', tier, id);
+        case 'transit_pct': return metricColor('transit_pct', tier, id);
+        case 'walk_pct':    return metricColor('walk_pct', tier, id);
+        case 'commute':     return metricColor('commute_score', tier, id);
+        case 'cool_pct':    return metricColor('cool_pct', tier, id);
+        case 'air_pct':     return metricColor('air_pct', tier, id);
+        case 'grocery_pct': return metricColor('grocery_pct', tier, id);
+        case 'quiet_pct':   return metricColor('quiet_pct', tier, id);
         case 'flood_future': {
           const v = fieldExpr('flood_future', tier);
           // today / 2050s / 2080s floodplain; outside = no fill (grey base shows)
-          return ['step', ['coalesce', v, 0], 'rgba(0,0,0,0)', 0.5, '#9ecae1', 1.5, '#4a8fc4', 2.5, '#123f73'];
+          return ['step', ['coalesce', v, 0], 'rgba(0,0,0,0)', 0.5, FLOOD.by2080, 1.5, FLOOD.by2050, 2.5, FLOOD.today];
         }
         default:            return colorMap[id];
       }
@@ -1058,7 +1072,6 @@ export default function App() {
 
     const colorMap: Record<string, unknown> = {
       park_score:   PARK_SCORE_COLOR,
-      // arborregions similarity ramp: cream → gold → orange → red → plum → blue, teal at the very top
       flood_100yr:  FLOOD_100YR_COLOR,
       flood_storm:  FLOOD_STORM_COLOR,
       numfloors:    HEIGHT_COLOR,
@@ -1514,7 +1527,7 @@ export default function App() {
         </div>
 
         <div className="sidebar-footer">
-          <span>datamap.nyc · NYC Open Data</span>
+          <span>datamap.nyc · NYC Open Data · <a className="find-link" href="/find">Find my block →</a></span>
           <button className={`paper-toggle${paper ? ' on' : ''}`} onClick={() => setPaper(p => !p)}
             title="Hide the basemap: parcels on white, labels only">
             {paper ? 'Basemap off' : 'Basemap on'}
@@ -1558,7 +1571,7 @@ export default function App() {
                 const composite = computeComposite(props, activeOverlay);
                 const breakdown = getLayerBreakdown(props, activeOverlay);
                 const compositeColor = composite != null
-                  ? 'var(--text)'
+                  ? matchColor(composite)
                   : 'var(--text-tertiary)';
 
                 return (
@@ -1567,7 +1580,7 @@ export default function App() {
                     <div className="layer-detail-section overlay-composite-section">
                       {composite != null ? (
                         <>
-                          <div className="overlay-composite-score" style={{ color: compositeColor }}>
+                          <div className="overlay-composite-score" style={{ color: 'var(--text)' }}>
                             {composite}
                             <span className="layer-detail-score-denom">/100</span>
                           </div>

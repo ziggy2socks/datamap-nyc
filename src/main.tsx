@@ -10,6 +10,9 @@ async function render() {
   if (path.startsWith('/311')) {
     const mod = await import('./radar/RadarApp');
     Component = mod.default;
+  } else if (path.startsWith('/find')) {
+    const mod = await import('./find/FindApp');   // NYC place-finder quiz
+    Component = mod.default;
   } else if (path.startsWith('/suitability')) {
     const mod = await import('./App');           // McHarg suitability layer map
     Component = mod.default;

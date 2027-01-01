@@ -10,7 +10,7 @@ import { useState, type ReactNode } from 'react';
 import type { Overlay, OverlayLayer, OverlayLayerId } from './types';
 import { OVERLAY_FIELDS } from './types';
 import { createOverlay, updateOverlay, deleteOverlay } from './overlays';
-import { FIELD_GRAYS } from './ramp';
+import { FIELD_COLORS as FIELD_TONES, MATCH_LEGEND } from './ramp';
 
 interface OverlayPanelProps {
   overlays: Overlay[];
@@ -185,9 +185,9 @@ function OverlayBuilder({ initial, onSave, onCancel }: BuilderProps) {
   );
 }
 
-// ── Component tones for weight bar (monochrome, shared with detail panel)
+// ── Component tones for weight bar (each field's own hue, shared with detail panel)
 
-const FIELD_COLORS = FIELD_GRAYS as Record<OverlayLayerId, string>;
+const FIELD_COLORS = FIELD_TONES as Record<OverlayLayerId, string>;
 
 // ── Overlay list item ─────────────────────────────────────────
 
@@ -234,6 +234,14 @@ function OverlayItem({ overlay, isActive, onApply, onEdit, onDelete }: OverlayIt
           );
         })}
       </div>
+
+      {isActive && (
+        <div className="layer-legend overlay-match-key">
+          <span className="legend-label">Lower fit</span>
+          <div className="legend-bar" style={{ background: `linear-gradient(to right, ${MATCH_LEGEND.join(', ')})` }} />
+          <span className="legend-label">Best fit</span>
+        </div>
+      )}
 
       {expanded && overlay.description && (
         <div className="overlay-item-desc">{overlay.description}</div>
