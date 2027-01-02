@@ -16,7 +16,7 @@ See **HANDOFF-311.md**. As of Dec 25: radar view removed, searchable Index view 
 ## Stack
 - Vite + React + TypeScript; MapLibre GL + PMTiles. The basemap is OpenFreeMap vector tiles (CARTO rasters became API-key gated, Dec 6).
 - `vercel.json` rewrites `/api/permits`, `/api/jobs` and `/api/restaurants` to NYC Open Data (Socrata).
-- The data pipeline is Python in `scripts/` (numpy only), with `tippecanoe` for tiles. Parcels come from `parcels_polygon_v2` on R2: every lot at z14–15, gzip tiles, no thinning. Key scripts: `build_parcel_data.py`, `build_park_v2.py`, `build_canopy.py`, `build_access.py`, `build_school_zones.py`, `build_station_matrix.cjs`, `build_polygon_tiles.py`, `build_block_tiles.py`, `pack_parcel_metrics.py`, and the `bake-forecast-*.py` / ERA5 scripts for the soil and weather globe.
+- The data pipeline is Python in `scripts/` (numpy only), with `tippecanoe` for tiles. Parcels come from `parcels_polygon_v2` on R2: every lot at z14–15, gzip tiles, no thinning. Key scripts: `build_parcel_data.py`, `build_park_v2.py`, `build_canopy.py`, `build_access.py`, `build_school_zones.py`, `build_transit_net.py` (subway + bus timetable for the commute tool), `build_polygon_tiles.py`, `build_block_tiles.py`, `pack_parcel_metrics.py`, and the `bake-forecast-*.py` / ERA5 scripts for the soil and weather globe.
 - `parcels.pmtiles` (~174 MB) isn't in git. Rebuild it with the pipeline, or point `VITE_PMTILES_URL` in `.env.local` at the hosted file.
 - Commands: `npm run dev`, `npm run build`, then `git push` to deploy.
 

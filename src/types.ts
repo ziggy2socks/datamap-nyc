@@ -136,5 +136,5 @@ export const OVERLAY_FIELDS: Record<OverlayLayerId, {
   flood_future: { label: 'Future Flood Risk',   description: 'In 100-yr floodplain today / by 2050s / by 2080s (0–3, invert to avoid)', defaultInvert: true, isBinary: false },
   grocery_pct:  { label: 'Grocery Access',      description: 'Walking time to the nearest supermarket, closer = higher', defaultInvert: false, isBinary: false },
   quiet_pct:    { label: 'Quiet',               description: '311 noise complaints + highway/elevated-rail proximity, quieter = higher', defaultInvert: false, isBinary: false },
-  commute_score:{ label: 'Commute Time',        description: 'Shorter typical subway+walk trip to your chosen destination scores higher (10 min = 100, 90 min = 0). Set a destination on the Commute Time layer.', defaultInvert: false, isBinary: false },
+  commute_score:{ label: 'Commute Time',        description: 'Shorter typical transit + walking trip to your chosen destination scores higher (10 min = 100, 90 min = 0). Set a destination on the Commute Time layer.', defaultInvert: false, isBinary: false },
 };

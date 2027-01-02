@@ -77,38 +77,8 @@ for c in ["rent", "home", "age", "degree"]:
     blocks[c] = a_bg[c].fillna(a_tr[c]).to_numpy()
     print(f"{c}: block group {a_bg[c].notna().mean():.1%}, with tract fallback {blocks[c].notna().mean():.1%}")
 
-# ── commute: typical subway + walk minutes to four job centres ─────────────
-stations = json.loads((ROOT / "public/data/transit/stations.json").read_text())
-NS = len(stations)
-matrix = np.fromfile(ROOT / "public/data/transit/station_matrix.bin", dtype=np.uint8).reshape(NS, NS).astype(np.float32)
-matrix[matrix == 255] = np.inf
-np.fill_diagonal(matrix, 0)
-slat = np.array([s["lat"] for s in stations]); slon = np.array([s["lon"] for s in stations])
-WALK, DETOUR = 80.0, 1.3
-def metres(lat1, lon1, lat2, lon2):
-    kx = 111320 * np.cos(np.radians((lat1 + lat2) / 2))
-    return np.hypot((lon1 - lon2) * kx, (lat1 - lat2) * 110540)
-ANCHORS = {   # same model as the Commute Time layer (src/metrics.ts commuteTimes)
-    "c_mid": ("Midtown", 40.7549, -73.9840),
-    "c_fidi": ("Lower Manhattan", 40.7087, -74.0110),
-    "c_dtbk": ("Downtown Brooklyn", 40.6928, -73.9903),
-    "c_lic": ("Long Island City", 40.7475, -73.9440),
-}
-acc = pd.read_parquet(PROC / "parcel_access.parquet", columns=["bbl"] + [f"{p}{k}" for k in range(3) for p in ("st", "wm")])
-acc["block"] = pd.to_numeric(acc["bbl"], errors="coerce") // 10000
-st = np.stack([acc[f"st{k}"].to_numpy() for k in range(3)], 1)
-wm = np.stack([acc[f"wm{k}"].to_numpy() for k in range(3)], 1).astype(np.float32)
-ok = (st >= 0) & (wm >= 0)
-for key, (_, alat, alon) in ANCHORS.items():
-    egress = metres(slat, slon, alat, alon) * DETOUR / WALK
-    e = np.where(egress <= 25, egress, np.inf)
-    via = np.min(matrix + e[None, :], axis=1)                  # station → anchor
-    t_par = np.where(ok, wm + via[np.where(ok, st, 0)], np.inf).min(axis=1)
-    med = pd.Series(t_par).replace(np.inf, np.nan).groupby(acc["block"].to_numpy()).median()
-    blocks[key] = blocks["block"].map(med).to_numpy()
-    walk_all = metres(blocks["lat"].to_numpy(), blocks["lon"].to_numpy(), alat, alon) * DETOUR / WALK
-    blocks[key] = np.fmin(blocks[key].to_numpy(), walk_all)
-    print(key, "median", np.nanmedian(blocks[key]).round(1), "missing", int(np.isnan(blocks[key]).sum()))
+# Commute times are not baked in: /find computes them in the browser for any
+# address, by subway or subway + bus (src/transit.ts, scripts/build_transit_net.py).
 
 # ── derived parcel facts ───────────────────────────────────────────────────
 units = pd.to_numeric(blocks["unitsres"], errors="coerce"); lot = pd.to_numeric(blocks["lotarea"], errors="coerce")
@@ -137,10 +107,6 @@ FIELDS = {
     "home":    ("home", 10000, 0, "Median home value", "$ (ACS, capped at 2,000,001)"),
     "age":     ("age", 0.5, 0, "Median age", "years"),
     "degree":  ("degree", 0.5, 0, "Bachelor's or higher", "% of adults 25+"),
-    "c_mid":   ("c_mid", 0.5, 0, "Commute to Midtown", "min"),
-    "c_fidi":  ("c_fidi", 0.5, 0, "Commute to Lower Manhattan", "min"),
-    "c_dtbk":  ("c_dtbk", 0.5, 0, "Commute to Downtown Brooklyn", "min"),
-    "c_lic":   ("c_lic", 0.5, 0, "Commute to Long Island City", "min"),
 }
 # Homes only: blocks with no residents, parks and water are ranked out.
 resid = (units.fillna(0) > 0).to_numpy()
@@ -166,7 +132,6 @@ doc = {
     "ntas": [list(n) for n in names],
     "fields": {fid: {"k": k, "off": off, "label": lab, "unit": unit} for fid, (_, k, off, lab, unit) in FIELDS.items()},
     "data": {fid: cols[fid].tolist() for fid in FIELDS},
-    "anchors": {k: {"name": n, "lat": la, "lon": lo} for k, (n, la, lo) in ANCHORS.items()},
     "sources": "datamap parcel layers (MapPLUTO 24v2, NYC Open Data, OSM, MTA GTFS, Landsat, NYCCAS, 311); ACS 2020–24 5-year block groups; NYC DCP NTA 2020.",
 }
 raw = json.dumps(doc, separators=(",", ":")).encode()

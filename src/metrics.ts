@@ -61,34 +61,34 @@ export function loadMetrics(): Promise<Metrics> {
 }
 
 // ── Commute model ─────────────────────────────────────────────
+// Minutes from each subway station / bus stop to the destination come from
+// the timetable scan in transit.ts. Here each parcel adds its own walk to the
+// stops near it (measured on the street network, scripts/build_access.py and
+// scripts/build_transit_net.py).
 
-export interface Station { i: number; name: string; lat: number; lon: number }
 export interface Access {
   k: number;
-  st: Uint16Array;      // count * k station indexes (65535 = none)
+  st: Uint16Array;      // count * k subway station indexes (65535 = none)
   wm: Uint8Array;       // count * k walk minutes * 2 (255 = none)
-  stations: Station[];
-  matrix: Uint8Array;   // N*N typical minutes origin→dest (255 = none)
 }
 
 let accessP: Promise<Access> | null = null;
 export function loadAccess(count: number): Promise<Access> {
-  accessP ??= (async () => {
-    const [ab, sj, mb] = await Promise.all([
-      fetchGz(`${BASE}/access.bin.gz`),
-      fetch('/data/transit/stations.json').then(r => r.json() as Promise<Station[]>),
-      fetch('/data/transit/station_matrix.bin').then(r => r.arrayBuffer()),
-    ]);
+  accessP ??= fetchGz(`${BASE}/access.bin.gz`).then(ab => {
     const k = 3;
-    return {
-      k,
-      st: new Uint16Array(ab, 0, count * k),
-      wm: new Uint8Array(ab, count * k * 2, count * k),
-      stations: sj,
-      matrix: new Uint8Array(mb),
-    };
-  })();
+    return { k, st: new Uint16Array(ab, 0, count * k), wm: new Uint8Array(ab, count * k * 2, count * k) };
+  });
   return accessP;
+}
+
+let busP: Promise<Access> | null = null;
+/** Nearest bus stops per parcel (indexes into the transit net's stop list). */
+export function loadBusAccess(count: number): Promise<Access> {
+  busP ??= fetchGz(`${BASE}/bus.bin.gz`).then(ab => {
+    const k = 6;
+    return { k, st: new Uint16Array(ab, 0, count * k), wm: new Uint8Array(ab, count * k * 2, count * k) };
+  });
+  return busP;
 }
 
 const WALK_M_PER_MIN = 80;
@@ -101,39 +101,21 @@ const metres = (a: [number, number], b: [number, number]) => {
 };
 
 /**
- * Typical door-to-door minutes from every parcel to a destination point,
- * by subway + walking. Uint8, 255 = > 4 h / none. (Walking the whole way is
+ * Typical door-to-door minutes from every parcel to the destination, given
+ * each stop's minutes to it. Uint8, 255 = none. (Walking the whole way is
  * checked per rendered parcel in App, where its coordinates are known.)
- *   parcel → walk (street network) → station A → subway (median, incl. wait
- *   and transfers) → station B → walk → destination
  */
-export function commuteTimes(m: Metrics, a: Access, dest: [number, number]): Uint8Array {
-  const N = a.stations.length;
-  // Destination leg: stations within ~25 min walk of the pin
-  const egress: Array<[number, number]> = [];
-  for (const s of a.stations) {
-    const min = (metres([s.lon, s.lat], dest) * DETOUR) / WALK_M_PER_MIN;
-    if (min <= 25) egress.push([s.i, min]);
-  }
-  // Best time from each origin station to the pin
-  const viaStation = new Float32Array(N).fill(Infinity);
-  for (let o = 0; o < N; o++) {
-    let best = Infinity;
-    for (const [d, w] of egress) {
-      const t = o === d ? 0 : a.matrix[o * N + d];
-      if (t === 255) continue;
-      if (t + w < best) best = t + w;
-    }
-    viaStation[o] = best;
-  }
+export function commuteTimes(m: Metrics, stopMin: Float32Array, ...acc: Access[]): Uint8Array {
   const out = new Uint8Array(m.count).fill(255);
   for (let r = 0; r < m.count; r++) {
     let best = Infinity;
-    for (let j = 0; j < a.k; j++) {
-      const s = a.st[r * a.k + j], w = a.wm[r * a.k + j];
-      if (s === 65535 || w === 255) continue;
-      const t = w / 2 + viaStation[s];
-      if (t < best) best = t;
+    for (const a of acc) {
+      for (let j = 0; j < a.k; j++) {
+        const s = a.st[r * a.k + j], w = a.wm[r * a.k + j];
+        if (s === 65535 || w === 255) continue;
+        const t = w / 2 + stopMin[s];
+        if (t < best) best = t;
+      }
     }
     if (best < 254) out[r] = Math.round(best);
   }

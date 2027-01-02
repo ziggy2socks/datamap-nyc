@@ -12,9 +12,10 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import { basemapStyle } from '../basemap';
 import {
-  loadData, QS, NUDGES, NOUN_ORDER, PERSONAS, prefs, scoreAll, ranks, shortlist, reasons, median, emptyState,
+  loadData, QS, NUDGES, NOUN_ORDER, PERSONAS, prefs, scoreAll, ranks, shortlist, reasons, median, emptyState, COMMUTE, WORK_CUSTOM,
   type Data, type State, type Pref, type Pick, type Field,
 } from './engine';
+import { blockCommutes } from './commute';
 import './find.css';
 
 const NYC: [[number, number], [number, number]] = [[-74.26, 40.49], [-73.70, 40.92]];
@@ -25,7 +26,7 @@ const MATCH: [number, string][] = [[0, '#fff4ed'], [0.6, '#ffb295'], [0.82, '#ff
 const TONE: Partial<Record<Field, string>> = {   // tile accents: the layer's Daylight hue
   walk: '#8134ed', transit: '#1365bb', park: '#00969c', canopy_r: '#00a17c', cool: '#f33840', air: '#0089c6',
   quiet: '#a935d0', grocery: '#ff303d', flood: '#1764ff', school: '#0c93b1', floors: '#e63455', year: '#2a5df5',
-  dens: '#ec1365', rent: '#ff6565', age: '#a935d0', degree: '#00969c', c_mid: '#2247e8', c_fidi: '#2247e8', c_dtbk: '#2247e8', c_lic: '#2247e8',
+  dens: '#ec1365', rent: '#ff6565', age: '#a935d0', degree: '#00969c', commute: '#2247e8',
 };
 
 let pmtilesReady = false;
@@ -46,6 +47,8 @@ function writeHash(s: State, d: Data | null) {
   if (s.deal) h.set('d', s.deal);
   if (s.nudges.length) h.set('n', s.nudges.map(n => `${n.k}:${Math.round(n.v * 100) / 100}`).join(','));
   if (s.love && d) h.set('l', [d.lat[s.love.i].toFixed(5), d.lon[s.love.i].toFixed(5), s.love.name].join(','));
+  if (s.work) h.set('w', [s.work.lat.toFixed(5), s.work.lon.toFixed(5), s.work.name].join(','));
+  if (s.bus) h.set('bus', '1');
   history.replaceState(null, '', location.pathname + (h.toString() ? '#' + h : ''));
 }
 function readHash(d: Data): State | null {
@@ -60,7 +63,23 @@ function readHash(d: Data): State | null {
   s.nudges = (h.get('n') ?? '').split(',').filter(Boolean).map(x => { const [k, v] = x.split(':'); return { k, v: +v }; }).filter(n => NUDGES.some(x => x.k === n.k) && Number.isFinite(n.v));
   const l = h.get('l');
   if (l) { const [la, lo, ...name] = l.split(','); s.love = { name: name.join(',') || 'that block', i: nearest(d, +la, +lo) }; }
+  const w = h.get('w');
+  if (w) { const [la, lo, ...name] = w.split(','); if (Number.isFinite(+la) && Number.isFinite(+lo)) s.work = { name: name.join(',') || 'work', lat: +la, lon: +lo }; }
+  s.bus = h.get('bus') === '1';
+  // Older links: a hub answer without w=
+  const wk = s.ans.work?.[0], hub = wk != null ? QS.find(q => q.id === 'work')!.choices[wk] : undefined;
+  if (!s.work && hub?.dest) s.work = { name: hub.t, lon: hub.dest[0], lat: hub.dest[1] };
   return s;
+}
+// GeoSearch hit → "350 5th Avenue, Manhattan"
+type GeoFeature = { properties: { name?: string; label: string; borough?: string }; geometry: { coordinates: [number, number] } };
+const tidy = (x: string) => x === x.toUpperCase()
+  ? x.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\b(\d+) (Avenue|Street|Place|Road)\b/g, (_, n, w) => `${n}${ord(+n)} ${w}`)
+  : x;
+const ord = (n: number) => (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th';
+function geoHit(f: GeoFeature) {
+  const name = tidy(f.properties.name ?? f.properties.label.split(',')[0]);
+  return { label: f.properties.borough ? `${name}, ${f.properties.borough}` : f.properties.label.replace(/, USA$/, ''), lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] };
 }
 function nearest(d: Data, lat: number, lon: number) {
   let best = 0, bd = Infinity; const k = Math.cos(lat * Math.PI / 180);
@@ -138,6 +157,9 @@ export default function FindApp() {
   const [toast, setToast] = useState<string | null>(null);
   const [loveQ, setLoveQ] = useState('');
   const [loveHits, setLoveHits] = useState<{ label: string; lat: number; lon: number }[]>([]);
+  const [workQ, setWorkQ] = useState('');
+  const [workHits, setWorkHits] = useState<{ label: string; lat: number; lon: number }[]>([]);
+  const [routing, setRouting] = useState(false);
 
   const say = useCallback((t: string) => { setToast(t); setTimeout(() => setToast(null), 2600); }, []);
 
@@ -192,6 +214,22 @@ export default function FindApp() {
   }, []);
   const clearPins = () => { pins.current.forEach(m => m.remove()); pins.current = []; };
 
+  // Fill data.v.commute for the state's workplace + mode (cached per key).
+  const commuteFor = useRef('');
+  const ensureCommute = useCallback(async (st: State) => {
+    if (!data || !st.work) return;
+    const key = `${st.work.lon},${st.work.lat},${st.bus}`;
+    COMMUTE.name = st.work.name; COMMUTE.bus = st.bus;
+    if (commuteFor.current === key) return;
+    setRouting(true);
+    try {
+      data.v.commute = await blockCommutes(data, st.work.lon, st.work.lat, st.bus);
+      commuteFor.current = key;
+    } catch (e) { console.error('commute', e); say('Couldn’t work out commutes. The rest still counts.'); }
+    finally { setRouting(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
   const compute = useCallback((st: State) => {
     if (!data) return null;
     const ps = prefs(st, data);
@@ -216,13 +254,21 @@ export default function FindApp() {
     return () => { clearInterval(t); setCaption(null); };
   }, [screen.kind, data, mapReady, compute, paint]);
 
+  // Warm the timetable while the first questions are answered.
+  const warmed = useRef(false);
+  useEffect(() => {
+    if (warmed.current || !data || screen.kind !== 'q') return;
+    warmed.current = true;
+    blockCommutes(data, -73.9840, 40.7549, false).catch(() => {});
+  }, [data, screen.kind]);
+
   // Shared links open straight on the results.
   const opened = useRef(false);
   useEffect(() => {
     if (opened.current || !data || !mapReady) return;
     opened.current = true;
     const st = readHash(data);
-    if (st) { setS(st); reveal(st); }
+    if (st) { setS(st); ensureCommute(st).then(() => reveal(st)); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, mapReady]);
 
@@ -246,9 +292,24 @@ export default function FindApp() {
     let sel = (s.ans[q.id] ?? []).slice();
     if (q.multi) { sel = sel.includes(k) ? sel.filter(x => x !== k) : [...sel, k].slice(-q.multi); }
     else sel = [k];
-    const st = { ...s, ans: { ...s.ans, [q.id]: sel } };
-    setS(st); live(st);
+    const c = q.choices[k];
+    const work = q.id === 'work' ? (c.dest ? { name: c.t, lon: c.dest[0], lat: c.dest[1] } : null) : s.work;
+    const st = { ...s, ans: { ...s.ans, [q.id]: sel }, work };
+    setS(st);
+    if (q.id === 'work' && work) { ensureCommute(st).then(() => { live(st); advance(qi, st); }); return; }
+    live(st);
     if (!q.multi) setTimeout(() => advance(qi, st), REDUCED ? 0 : 180);
+  };
+  const chooseAddress = (qi: number, h: { label: string; lat: number; lon: number }) => {
+    const st = { ...s, ans: { ...s.ans, work: [WORK_CUSTOM] }, work: { name: h.label.split(',')[0], lon: h.lon, lat: h.lat } };
+    setS(st); setWorkQ(''); setWorkHits([]);
+    ensureCommute(st).then(() => { live(st); advance(qi, st); });
+  };
+  const setBus = (bus: boolean) => {
+    if (bus === s.bus) return;
+    const st = { ...s, bus };
+    setS(st);
+    ensureCommute(st).then(() => { if (screen.kind === 'results') reveal(st); else live(st); });
   };
   const advance = (qi: number, st = s) => {
     if (qi + 1 < QS.length) go({ kind: 'q', i: qi + 1 });
@@ -257,11 +318,11 @@ export default function FindApp() {
       if (got.length < 2) reveal(st); else go({ kind: 'deal' });
     }
   };
-  const skip = (qi: number) => { const st = { ...s, ans: { ...s.ans, [QS[qi].id]: [] } }; setS(st); live(st); advance(qi, st); };
+  const skip = (qi: number) => { const st = { ...s, ans: { ...s.ans, [QS[qi].id]: [] }, work: QS[qi].id === 'work' ? null : s.work }; setS(st); live(st); advance(qi, st); };
   const back = (qi: number) => {
     if (qi <= 0) return restart();
     const ans = { ...s.ans }; delete ans[QS[qi].id];
-    const st = { ...s, ans }; setS(st); live(st); go({ kind: 'q', i: qi - 1 }, -1);
+    const st = { ...s, ans, work: QS[qi].id === 'work' ? null : s.work }; setS(st); live(st); go({ kind: 'q', i: qi - 1 }, -1);
   };
 
   // ── reveal ─────────────────────────────────────────────────────────────
@@ -317,11 +378,21 @@ export default function FindApp() {
     const t = setTimeout(async () => {
       try {
         const r = await fetch(`https://geosearch.planninglabs.nyc/v2/autocomplete?text=${encodeURIComponent(loveQ)}&size=5`).then(x => x.json());
-        setLoveHits((r.features ?? []).map((f: { properties: { label: string }; geometry: { coordinates: [number, number] } }) => ({ label: f.properties.label.replace(/, New York, NY, USA$/, '').replace(/, USA$/, ''), lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] })));
+        setLoveHits((r.features ?? []).map(geoHit));
       } catch { setLoveHits([]); }
     }, 250);
     return () => clearTimeout(t);
   }, [loveQ]);
+  useEffect(() => {
+    if (workQ.trim().length < 3) { setWorkHits([]); return; }
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`https://geosearch.planninglabs.nyc/v2/autocomplete?text=${encodeURIComponent(workQ)}&size=5`).then(x => x.json());
+        setWorkHits((r.features ?? []).map(geoHit));
+      } catch { setWorkHits([]); }
+    }, 250);
+    return () => clearTimeout(t);
+  }, [workQ]);
   const startLove = (h: { label: string; lat: number; lon: number }) => {
     if (!data) return;
     const st = { ...emptyState(), love: { name: h.label.split(',')[0], i: nearest(data, h.lat, h.lon) } };
@@ -390,8 +461,17 @@ export default function FindApp() {
               <div className="q">
                 <div className="qhead"><button className="back" onClick={() => back(screen.i)}>← Back</button><span>{q.topic}</span><span>{String(screen.i + 1).padStart(2, '0')} / {QS.length}</span></div>
                 <h2>{q.title}</h2>{q.sub && <p className="sub">{q.sub}</p>}
+                {q.id === 'work' && <Modes bus={s.bus} set={setBus} busy={routing} />}
+                {q.id === 'work' && (
+                  <div className="love work-addr">
+                    <label htmlFor="work">{s.work && sel[0] === WORK_CUSTOM ? `Going to ${s.work.name}` : 'The address you go to'}</label>
+                    <input id="work" type="search" placeholder="e.g. 1 Police Plaza, or a hospital, a campus…" value={workQ} onChange={e => setWorkQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && workHits[0]) chooseAddress(screen.i, workHits[0]); }} />
+                    {workHits.length > 0 && <ul>{workHits.map(h => <li key={h.label}><button onClick={() => chooseAddress(screen.i, h)}>{h.label}</button></li>)}</ul>}
+                    <span className="or">or pick a hub</span>
+                  </div>
+                )}
                 <div className={`choices${q.compact ? ' compact' : ''}`}>
-                  {q.choices.map((c, k) => (
+                  {q.choices.map((c, k) => c.hidden ? null : (
                     <button key={k} className={`tile${sel.includes(k) ? ' on' : ''}`} aria-pressed={sel.includes(k)} onClick={() => choose(screen.i, k)}
                       style={{ '--tone': c.set.length ? TONE[c.set[0][0]] ?? '#6e788c' : '#6e788c' } as React.CSSProperties}>
                       {q.compact ? <span className="glyph" dangerouslySetInnerHTML={{ __html: c.glyph ?? String(k + 1) }} /> : <span className="key" aria-hidden="true">{k + 1}</span>}
@@ -448,6 +528,7 @@ export default function FindApp() {
                   );
                 });
               })()}
+              {s.work && (s.ans.work ?? []).length > 0 && <><div className="sect">Commute to {s.work.name} by</div><Modes bus={s.bus} set={setBus} busy={routing} /></>}
               <div className="sect">Nudge the results</div>
               <div className="nudges">{NUDGES.map(n => <button key={n.k} className={`nudge${s.nudges.some(x => x.k === n.k) ? ' on' : ''}`} onClick={() => nudge(n.k)}>{n.label}</button>)}</div>
               <div className="actions">
@@ -471,6 +552,17 @@ export default function FindApp() {
       </main>
       {veil && <div className="veil" role="status"><div><div className="veil-k">Reading New York</div><div className="veil-n">{data?.n.toLocaleString('en-US')}</div><div className="veil-s">residential blocks</div></div></div>}
       {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
+
+/** Subway / subway + bus switch. */
+function Modes({ bus, set, busy }: { bus: boolean; set: (b: boolean) => void; busy: boolean }) {
+  return (
+    <div className={`modes${busy ? ' busy' : ''}`} role="group" aria-label="Count these for the commute">
+      <button className={!bus ? 'on' : ''} aria-pressed={!bus} onClick={() => set(false)}>Subway</button>
+      <button className={bus ? 'on' : ''} aria-pressed={bus} onClick={() => set(true)}>Subway + bus</button>
+      {busy && <span className="modes-busy" role="status">Working out trips…</span>}
     </div>
   );
 }

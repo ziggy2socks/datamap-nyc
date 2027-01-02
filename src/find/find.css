@@ -177,3 +177,14 @@
   .map-key i { width: 70px; }
   .find .maplibregl-ctrl-top-right { display: none; }
 }
+
+/* Commute: address box + subway / subway + bus */
+.work-addr { border-top: 0; padding-top: 0; margin: 14px 0 6px; }
+.work-addr .or { display: block; margin-top: 14px; font: 10px/1 var(--mono, ui-monospace, monospace); letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+.modes { display: inline-grid; grid-template-columns: auto auto; align-items: stretch; border: 1px solid var(--ink); margin: 4px 0 4px; position: relative; }
+.modes button { border: 0; background: #fff; color: var(--ink); padding: 7px 12px; font: 12px var(--sans); letter-spacing: .02em; cursor: pointer; }
+.modes button + button { border-left: 1px solid var(--ink); }
+.modes button.on { background: var(--ink); color: #fff; }
+.modes-busy { position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%); white-space: nowrap; font-size: 12px; color: var(--mute); animation: modes-pulse 1s ease-in-out infinite alternate; }
+@keyframes modes-pulse { from { opacity: .4 } to { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .modes-busy { animation: none; } }

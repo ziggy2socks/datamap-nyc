@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Pack per-parcel metrics for the browser (run after build_access.py,
-build_canopy.py, build_station_matrix.cjs).
+build_canopy.py; commute data: build_transit_net.py).
 
 The big parcel-polygon tiles live on R2; rather than rebuild/re-upload them
 for every new metric, new per-parcel values ship as compact binaries keyed

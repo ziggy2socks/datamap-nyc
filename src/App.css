@@ -1339,3 +1339,9 @@ body {
 .overlay-match-key { padding: 6px 0 2px; }
 .find-link { color: #5632dc; text-decoration: none; font-weight: 600; }
 .find-link:hover { text-decoration: underline; }
+
+/* Commute: subway / subway + bus */
+.commute-modes { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--text); }
+.commute-modes button { font-family: var(--font-ui); font-size: 9.5px; padding: 5px 6px; background: transparent; color: var(--text); border: 0; cursor: pointer; letter-spacing: .06em; }
+.commute-modes button + button { border-left: 1px solid var(--text); }
+.commute-modes button.on { background: var(--text); color: var(--panel-bg); }

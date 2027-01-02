@@ -9,7 +9,8 @@ import { FIELD_COLORS, RAMP_ACCENT, rampGray, rampT, STOPS, DAYLIGHT, FLOOD, OPE
 import nycBoundary from './nyc_boundary.json';
 import { OverlayPanel } from './OverlayPanel';
 import { initOverlays, computeComposite, getLayerBreakdown } from './overlays';
-import { loadMetrics, loadAccess, commuteTimes, commuteScore, walkMinutes, METRIC_FIELDS, type Metrics } from './metrics';
+import { loadMetrics, loadAccess, loadBusAccess, commuteTimes, commuteScore, walkMinutes, METRIC_FIELDS, type Metrics } from './metrics';
+import { commuteFromStops } from './transit';
 import './App.css';
 
 type ZoneType = 'elementary' | 'middle' | 'high';
@@ -491,7 +492,7 @@ function MetricDetail({ parcel, layer }: LayerDetailProps) {
         break;
       case 'commute':
         big = String(raw); denom = ' min'; bar = Math.max(0, Math.min(100, ((90 - raw) / 80) * 100));
-        interp = 'Typical subway + walking trip to your destination';
+        interp = 'Typical weekday-morning trip to your destination, waits and transfers included';
         break;
       default:
         big = String(Math.round(raw)); denom = '/100'; bar = raw;
@@ -671,6 +672,8 @@ export default function App() {
   const [metricsVersion, setMetricsVersion] = useState(0);
   const [commuteDest, setCommuteDest] = useState<{ lngLat: [number, number]; label: string } | null>(null);
   const [commuteBusy, setCommuteBusy] = useState(false);
+  const [commuteNone, setCommuteNone] = useState(false);   // no trip reaches the destination
+  const [commuteBus, setCommuteBus] = useState(() => new URLSearchParams(window.location.search).get('bus') === '1');
   const [pickingDest, setPickingDest] = useState(false);
   const pickingRef = useRef(false);
   const commutePickRef = useRef<(ll: [number, number]) => void>(() => {});
@@ -1216,8 +1219,13 @@ export default function App() {
       setCommuteBusy(true);
       const m = metricsRef.current ?? await loadMetrics();
       metricsRef.current = m;
-      const a = await loadAccess(m.count);
-      const times = commuteTimes(m, a, commuteDest.lngLat);
+      const [a, b, stops] = await Promise.all([
+        loadAccess(m.count),
+        commuteBus ? loadBusAccess(m.count) : null,
+        commuteFromStops(commuteDest.lngLat, commuteBus),
+      ]);
+      if (cancelled) return;
+      const times = b ? commuteTimes(m, stops.t, a, b) : commuteTimes(m, stops.t, a);
       // Block = mean of its parcels' times (BBL without lot)
       const sum = new Map<string, [number, number]>();
       for (let r = 0; r < m.count; r++) {
@@ -1228,11 +1236,18 @@ export default function App() {
       const blocks = new Map<string, number>();
       sum.forEach(([t, c], k) => blocks.set(k, Math.round(t / c)));
       if (cancelled) return;
+      setCommuteNone(blocks.size === 0);
       commuteRef.current = { times, dest: commuteDest.lngLat, blocks };
       setMetricsVersion(v => v + 1);
     })().catch(err => console.error('commute', err)).finally(() => !cancelled && setCommuteBusy(false));
     return () => { cancelled = true; };
-  }, [commuteDest]);
+  }, [commuteDest, commuteBus]);
+
+  useEffect(() => {
+    const u = new URL(window.location.href);
+    if (commuteBus) u.searchParams.set('bus', '1'); else u.searchParams.delete('bus');
+    window.history.replaceState(null, '', u.toString());
+  }, [commuteBus]);
 
   // Push metric values onto rendered parcels/blocks as feature-state
   useEffect(() => {
@@ -1342,8 +1357,15 @@ export default function App() {
             <button className="commute-dest-clear" onClick={() => setCommuteDest(null)} aria-label="Clear destination">✕</button>
           </div>
         ) : (
-          <div className="commute-hint">Set a destination to score every parcel by typical subway + walking time.</div>
+          <div className="commute-hint">Set a destination to score every parcel by its typical weekday-morning trip there.</div>
         )}
+        {commuteDest && commuteNone && !commuteBusy && (
+          <div className="commute-hint">{commuteBus ? 'No transit trip reaches this address within 2½ hours.' : 'No subway station is within a 30-minute walk of this address. Try Subway + bus.'}</div>
+        )}
+        <div className="commute-modes" role="group" aria-label="Transit modes">
+          <button className={!commuteBus ? 'on' : ''} aria-pressed={!commuteBus} onClick={() => setCommuteBus(false)}>Subway</button>
+          <button className={commuteBus ? 'on' : ''} aria-pressed={commuteBus} onClick={() => setCommuteBus(true)}>Subway + bus</button>
+        </div>
         <div className="commute-search">
           <input
             className="search-input"

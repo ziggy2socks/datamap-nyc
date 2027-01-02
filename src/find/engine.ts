@@ -10,7 +10,7 @@
 export type Field =
   | 'walk' | 'transit' | 'park' | 'canopy' | 'canopy_r' | 'cool' | 'heat' | 'air' | 'quiet'
   | 'grocery' | 'flood' | 'school' | 'floors' | 'year' | 'dens' | 'rent' | 'home' | 'age' | 'degree'
-  | 'c_mid' | 'c_fidi' | 'c_dtbk' | 'c_lic';
+  | 'commute';   // minutes to the chosen workplace, filled in the browser (commute.ts)
 
 interface Raw {
   count: number;
@@ -18,7 +18,6 @@ interface Raw {
   ntas: [string, string][];
   fields: Record<Field, { k: number; off: number; label: string; unit: string }>;
   data: Record<Field, number[]>;
-  anchors: Record<string, { name: string; lat: number; lon: number }>;
 }
 
 export interface Data {
@@ -43,6 +42,7 @@ export async function loadData(): Promise<Data> {
   const raw: Raw = JSON.parse(new TextDecoder().decode(await fetchGz('/data/quiz/blocks.json.gz')));
   const n = raw.count;
   const v = {} as Record<Field, Float32Array>;
+  v.commute = new Float32Array(n).fill(NaN);
   for (const f of Object.keys(raw.fields) as Field[]) {
     const { k, off } = raw.fields[f], codes = raw.data[f], out = new Float32Array(n);
     for (let i = 0; i < n; i++) out[i] = codes[i] === 255 ? NaN : codes[i] * k + off;
@@ -65,7 +65,7 @@ export async function loadData(): Promise<Data> {
 // set: [field, low, high, weight] in real units (null = open end).
 
 export type Band = [Field, number | null, number | null, number];
-export interface Choice { t: string; say: string | null; set: Band[]; adj?: string; noun?: string; glyph?: string }
+export interface Choice { t: string; say: string | null; set: Band[]; adj?: string; noun?: string; glyph?: string; dest?: [number, number]; hidden?: boolean }
 export interface Question { id: string; topic: string; title: string; sub?: string; multi?: number; compact?: boolean; choices: Choice[] }
 
 export const QS: Question[] = [
@@ -82,12 +82,13 @@ export const QS: Question[] = [
     { t: 'New construction, gym downstairs', say: 'new construction', glyph: '2020', set: [['year', 2000, null, 2]], noun: 'New-Build Convert' },
     { t: 'Don’t mind', say: null, glyph: '∗', set: [] },
   ] },
-  { id: 'work', topic: 'Workday', title: 'Where do you commute to?', sub: 'Typical weekday-morning trip by subway and on foot, waits and transfers included. Buses, ferries and LIRR aren’t modelled yet.', compact: true, choices: [
-    { t: 'Midtown', say: 'an easy ride to Midtown', glyph: 'MID', set: [['c_mid', null, 35, 3]] },
-    { t: 'Lower Manhattan', say: 'an easy ride downtown', glyph: 'FiDi', set: [['c_fidi', null, 35, 3]] },
-    { t: 'Downtown Brooklyn', say: 'an easy ride to Downtown Brooklyn', glyph: 'DTBK', set: [['c_dtbk', null, 35, 3]] },
-    { t: 'Long Island City', say: 'an easy ride to LIC', glyph: 'LIC', set: [['c_lic', null, 35, 3]] },
+  { id: 'work', topic: 'Workday', title: 'Where do you go most days?', sub: 'Type the address, or pick a hub. It’s the typical weekday-morning trip, waits and transfers included.', compact: true, choices: [
+    { t: 'Midtown', say: 'an easy ride to Midtown', glyph: 'MID', dest: [-73.9840, 40.7549], set: [['commute', null, 35, 3]] },
+    { t: 'Lower Manhattan', say: 'an easy ride downtown', glyph: 'FiDi', dest: [-74.0110, 40.7087], set: [['commute', null, 35, 3]] },
+    { t: 'Downtown Brooklyn', say: 'an easy ride to Downtown Brooklyn', glyph: 'DTBK', dest: [-73.9903, 40.6928], set: [['commute', null, 35, 3]] },
+    { t: 'Long Island City', say: 'an easy ride to LIC', glyph: 'LIC', dest: [-73.9440, 40.7475], set: [['commute', null, 35, 3]] },
     { t: 'I work from home', say: null, glyph: '⌂', set: [] },
+    { t: 'An address', say: 'an easy commute', hidden: true, set: [['commute', null, 35, 3]] },
   ] },
   { id: 'train', topic: 'Subway', title: 'How close to the train?', sub: 'Weekday-morning trains per hour within a short walk, ranked across the city.', compact: true, choices: [
     { t: 'Trains every few minutes, steps away', say: 'frequent trains steps away', glyph: '2<small>min</small>', set: [['transit', 85, null, 3]], noun: 'Express Rider' },
@@ -142,11 +143,11 @@ export const NOUN_ORDER = ['Waterfront Type', 'Park Person', 'Pre-War Romantic',
 
 export const PERSONAS: [string, Record<string, number[]>][] = [
   ['a brownstone romantic', { block: [1], era: [0], saturday: [0] }],
-  ['a tower person who works in Midtown', { block: [4], work: [0], train: [0] }],
+  ['a tower person on the express train', { block: [4], train: [0], neighbors: [0] }],
   ['someone who needs a yard and quiet', { block: [3], noise: [2] }],
   ['a brunch regular on a budget', { saturday: [1], rent: [0], train: [1] }],
   ['a family who wants trees and schools', { block: [2], schools: [0], water: [0] }],
-  ['a downtown commuter who hates heat', { work: [1], summer: [2] }],
+  ['someone who can’t stand the heat', { summer: [2], saturday: [2] }],
 ];
 
 export const NUDGES: { k: string; label: string; f: Field; dir: -1 | 1 }[] = [
@@ -166,13 +167,15 @@ export const NUDGES: { k: string; label: string; f: Field; dir: -1 | 1 }[] = [
 export const SPAN: Record<Field, number> = {
   walk: 25, transit: 25, park: 25, canopy: 10, canopy_r: 25, cool: 25, heat: 4, air: 25, quiet: 25,
   grocery: 6, flood: 1.2, school: 25, floors: 3, year: 25, dens: 1.2, rent: 600, home: 300000,
-  age: 8, degree: 20, c_mid: 20, c_fidi: 20, c_dtbk: 20, c_lic: 20,
+  age: 8, degree: 20, commute: 20,
 };
 const TIE = 0.03;   // up to 3% for being deeper inside an open-ended band
 
 export interface Pref { f: Field; lo: number; hi: number; w: number }
-export interface State { ans: Record<string, number[]>; deal: string | null; nudges: { k: string; v: number }[]; love: { name: string; i: number } | null }
-export const emptyState = (): State => ({ ans: {}, deal: null, nudges: [], love: null });
+export interface Work { name: string; lon: number; lat: number }
+export interface State { ans: Record<string, number[]>; deal: string | null; nudges: { k: string; v: number }[]; love: { name: string; i: number } | null; work: Work | null; bus: boolean }
+export const emptyState = (): State => ({ ans: {}, deal: null, nudges: [], love: null, work: null, bus: false });
+export const WORK_CUSTOM = QS.find(q => q.id === 'work')!.choices.findIndex(c => c.hidden);
 
 export function prefs(s: State, d: Data | null): Pref[] {
   const m = new Map<Field, Pref>();
@@ -266,7 +269,8 @@ export const median = (d: Data, f: Field, rows: number[]) => {
 // ── Words ──────────────────────────────────────────────────────────────────
 const pct = (v: number) => Math.max(1, Math.min(99, Math.round(v)));   // "than 100% of the city" reads wrong
 const money = (v: number) => '$' + Math.round(v).toLocaleString('en-US');
-const ANCHOR_NAME: Partial<Record<Field, string>> = { c_mid: 'Midtown', c_fidi: 'Lower Manhattan', c_dtbk: 'Downtown Brooklyn', c_lic: 'Long Island City' };
+/** Where the commute goes and how, for the wording (set by FindApp). */
+export const COMMUTE = { name: 'work', bus: false };
 
 export function phrase(f: Field, v: number): string {
   switch (f) {
@@ -288,7 +292,8 @@ export function phrase(f: Field, v: number): string {
     case 'home': return `Median home value ${money(Math.round(v / 1000) * 1000)}${v >= 2e6 ? '+' : ''}`;
     case 'age': return `Median age ${Math.round(v)}`;
     case 'degree': return `${pct(v)}% of adults have a college degree`;
-    default: return `${Math.round(v)} min to ${ANCHOR_NAME[f]} by subway`;
+    case 'commute': return `${Math.round(v)} min to ${COMMUTE.name} by ${COMMUTE.bus ? 'subway or bus' : 'subway'}`;
+    default: return `${Math.round(v)}`;
   }
 }
 
@@ -315,7 +320,7 @@ function missPhrase(p: Pref, x: number): string {
     case 'dens': return `${phrase('dens', x)}: ${more ? 'denser' : 'sparser'} than you asked`;
     case 'grocery': return `${Math.round(x)} minutes on foot to a supermarket`;
     case 'flood': return phrase('flood', x);
-    case 'c_mid': case 'c_fidi': case 'c_dtbk': case 'c_lic': return `${phrase(p.f, x)}: a longer ride than you asked`;
+    case 'commute': return `${phrase(p.f, x)}: a longer ride than you asked`;
     default: return phrase(p.f, x);
   }
 }
